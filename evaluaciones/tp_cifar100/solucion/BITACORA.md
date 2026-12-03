@@ -62,8 +62,30 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
 
 ---
 
+## Paso 2 — Poda Estructurada Directa + *Fine-Tuning* Simple (`paso02_pruning.py`)
+
+- **Objetivo**: Medir el alcance de la intervención más simple sobre el baseline (`baseline_resnet56.pth`): poda estructurada de un solo golpe guiada por activaciones medias (`E[|A|]` sobre `640` imágenes de `train`) + reentrenamiento estándar (`60` épocas, `SGD` Nesterov, `OneCycleLR` con `lr=0,02`, sin Knowledge Distillation), guardando la mejor época sobre `val[512:]`.
+- **Configuración recortada**: `ResNet` `(16, 32, 64) × 9` → **`(10, 22, 40) × 3`** bloques `Basic` por etapa (`22` capas con peso).
+  - Bloques seleccionados por mayor activación de su rama residual `c2` (preservando transiciones `stride=2`): `Stage 1: [2, 3, 6]`, `Stage 2: [10, 11, 18]`, `Stage 3: [19, 26, 27]`.
+- **Resultados obtenidos (Colab T4 para entrenamiento `318 s` + CPU para validación `esp-ppq`)**:
+  - **Cotas físicas (todas cumplen Bronce)**:
+    - Pesos `.espdl`: **`154,2 KB` (`157.888 B` ≤ `160,0 KB`)**. El sobrecosto de metadatos + *biases* bajó de `109,6 KB` (`58` capas) a **`41,8 KB`** (`22` capas), confirmando la regla empírica de **~`1,9 KB` fijos por capa con peso** en ESP-DL.
+    - Pico de activaciones: **`30,0 KB` (`30.720 B` ≤ `32,0 KB`)**, clavado en `3 × 10 KB` de `Stage 1`.
+    - Operaciones: **`17,12 M` MACs (`≤ 30,00 M`)**.
+    - Score estimado: **`0,1493`** (reducción del `85,1 %` respecto del `1,0000` del baseline).
+  - **Evolución de la calidad en `val[512:]`**:
+    - Recién podado (sin *fine-tuning*): cae de `72,88 %` a **`0,80 %`** (equivalente a azar en 100 clases) por el shock de eliminar de golpe el `86,6 %` de los parámetros y `18` de los `27` bloques residuales.
+    - Tras `60` épocas de *fine-tuning* simple (mejor época: `54`): recupera hasta **`61,48 %` float** y **`61,21 %` INT8** (caída float→INT8 de apenas **`0,27` puntos**).
+- **Diagnóstico y decisión para el Paso 3**:
+  - Aunque sobran MACs (`17,12 M / 30 M`), **casi no queda margen físico para agrandar esta ResNet**: subir `C1` de `10` a `11` llevaría la RAM a `33,0 KB > 32,0 KB`, y en Flash quedan apenas **`5,8 KB`** libres (`154,2 KB / 160,0 KB`).
+  - Sin embargo, la red quedó a sólo **`1,79` puntos** del mínimo de Bronce (`61,21 %` vs `63,00 %`) y la curva seguía subiendo hasta que `OneCycleLR` apagó el *learning rate* en las últimas épocas (`55,6 %` ep 25 → `60,3 %` ep 50 → `61,5 %` ep 54).
+  - **Conclusión**: No se descarta la arquitectura `(10, 22, 40) × 3` (ni el artefacto `paso02_poda_directa.onnx`, que queda como hito de comparación). En el **Paso 3** se buscará recuperar los ~`2,5–3` puntos faltantes **con costo cero de bytes y MACs** reemplazando el recorte brusco por **poda iterativa gradual + Knowledge Distillation (`KD`)** desde el baseline, y luego se explorará un escalón adicional hacia las cotas físicas de Plata (`(8, 16, 32) × 2`).
+
+---
+
 ## Resumen Acumulado de Experimentos (`val[512:]`, 4.488 imágenes)
 
 | Paso / Etiqueta | Capas | Parámetros | Pesos `.espdl` | Pico RAM | MACs | Acc Float (`val`) | Acc INT8 (`val`) | Caída INT8 | Niveles (`val`) | Score |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|
 | `baseline_resnet56` (Paso 1, CPU) | 58 | 859.492 | 949,0 KB (`971.760 B`) | 48,0 KB | 125,75 M | 72,91 % | 72,59 % | +0,31 pts | ninguno | 1,0000 |
+| `paso02_poda_directa` (Paso 2, CPU) | 22 | 115.054 | 154,2 KB (`157.888 B`) | 30,0 KB | 17,12 M | 61,48 % | 61,21 % | +0,27 pts | ninguno *(a 1,79 pts de Bronce)* | 0,1493 |
