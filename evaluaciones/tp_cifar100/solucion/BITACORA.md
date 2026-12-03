@@ -83,9 +83,39 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
 
 ---
 
+## Paso 3 — Poda Iterativa + Knowledge Distillation y Techo Físico de ResNet (`paso03_poda_iterativa_kd.py`)
+
+- **Objetivo**: (1) Verificar cuánto mejora exactamente la misma arquitectura `(10, 22, 40) × 3` del Paso 2 al llegar mediante **poda estructurada iterativa + Knowledge Distillation (`KD`)** desde `baseline_resnet56.pth` (`T = 4,0`); y (2) medir empíricamente si la familia `ResNet` clásica (`Basic` `3×3`) puede alcanzar el nivel **Plata** llevándola a sus cotas físicas exactas `(8, 16, 32) × 2`.
+- **Cadena de tres escalones ejecutada en Colab T4 + validación `esp-ppq` en CPU**:
+  1. **Escalón 1 — Puente intermedio (`paso03_intermedio`, `(13, 28, 50) × 5`)**:
+     - `305.306` parámetros, `46,98 M` MACs, `39,0 KB` de RAM; bloques elegidos `[[1, 2, 3, 5, 6], [10, 11, 15, 17, 18], [19, 24, 25, 26, 27]]`.
+     - Recién podado cae a `2,63 %`, pero en `35` épocas con KD (`lr=0,02`, `alpha=0,7`, `T=4,0`, `476 s`) recupera hasta **`70,23 %` float** en `val[512:]` (época `34`), sirviendo como base sana para el siguiente corte.
+  2. **Escalón 2 — Configuración Bronce (`paso03_resnet_bronce`, `(10, 22, 40) × 3`, `22` capas)**:
+     - **Misma arquitectura exacta que el Paso 2**: `115.054` parámetros, `154,8 KB` (`158.560 B`) en `.espdl` (overhead `42,5 KB`), `30,0 KB` de RAM y `17,12 M` MACs (`score = 0,1497`).
+     - Tras `80` épocas con KD (`lr=0,03`, `alpha=0,7`, `T=4,0`, `712 s`), la accuracy float sube de `61,48 %` (Paso 2) a **`64,17 %` (`+2,69` pts)** y la accuracy INT8 en CPU sube de `61,21 %` a **`63,19 %` (`+1,98` pts)**, cumpliendo **toda la fila de Bronce en `val[512:]`**.
+     - *Nota de cautela estadística*: el margen sobre el corte de `63,00 %` en `val[512:]` es ajustado (`+0,19` pts, menor al ~`0,76` pts de diferencia observada entre `val[512:]` y `test` en el baseline, y con una caída float→INT8 de `0,98` pts). Conviene que el modelo del Paso 4 supere también el `63 %` con holgura para blindar Bronce en `test` y bajar aún más el `score`.
+  3. **Escalón 3 — Límite físico de ResNet en Plata (`paso03_resnet_plata`, `(8, 16, 32) × 2`, `16` capas)**:
+     - Cumple todas las cotas físicas de Plata: `47.060` parámetros, **`75,7 KB` (`77.472 B` ≤ `128 KB`)** en `.espdl` (overhead `29,7 KB` ≈ `1,86 KB/capa`), **`24,0 KB` exactos (`24.576 B` ≤ `24 KB`)** de RAM y **`6,78 M` MACs (`≤ 8,0 M`)**, con `score = 0,0668`.
+     - Sin embargo, tras `80` épocas con KD (`alpha=0,5`, `T=4,0`, `557 s`), toca techo en **`56,08 %` float** y **`55,30 %` INT8** (`6,70` puntos por debajo del `62,00 %` exigido por Plata).
+
+### Cierre de la exploración sobre modelos existentes (por qué cambiar de arquitectura en el Paso 4)
+
+- **Techo de capacidad de convoluciones `3×3` estándar con atajo a `32×32`**:
+  - En **Plata**, la restricción `3 × C1 ≤ 24 KB` obliga a `C1 ≤ 8` canales en `32×32` y a `(8, 16, 32) × 2` para no exceder `8 M` MACs, dejando muy pocos filtros para separar 100 clases (`55,30 %` vs `62 %`).
+  - En **Oro** (`≤ 16 KB` RAM, `≤ 2 M` MACs), `3 × C1 ≤ 16 KB` forzaría `C1 ≤ 5` canales a `32×32` (y un `Stem` estándar de `16` canales ya consume `19 KB` por sí solo), estrangulando la entrada.
+- **Descarte razonado de otras técnicas post-entrenamiento del curso sobre ResNet**:
+  - *BatchNorm Folding* (`ejemplos/optimization/script01.py`): ya se aplica al 100 % al exportar/simplificar.
+  - *SVD en capa densa* (`ejemplos/factorization/script01.py`): `fc` (`40 → 100`) pesa sólo ~`4 KB`; dividirla en dos capas suma ~`1,9 KB` de metadatos en `.espdl` por un ahorro casi nulo.
+  - *Tucker-2 en convoluciones* (`ejemplos/factorization/script02.py`): descompone cada `Conv 3×3` en **3 convoluciones** (`1×1 → 3×3 → 1×1`), triplicando la cantidad de capas (~`+40` capas → **`+75 KB` sólo de metadatos en `.espdl`**) y sin eliminar el atajo residual de `32×32` en RAM. Como muestra el propio `script02.py`, diseñar de entrada con bloques *Depthwise Separable* (`"dws"`) e *Inverted Residual* (`"ir"`) domina en parámetros, MACs y cantidad de capas.
+  - *QAT / ReLU6* (`script04b-quantize-torchao.py`): sólo puede recuperar parte de la brecha float→INT8 (`0,98` pts en Bronce, `0,78` pts en Plata), pero nunca superar el techo float (`56,08 %` en Plata); se reserva para el Paso 6 condicional sobre los ganadores finales.
+
+---
+
 ## Resumen Acumulado de Experimentos (`val[512:]`, 4.488 imágenes)
 
 | Paso / Etiqueta | Capas | Parámetros | Pesos `.espdl` | Pico RAM | MACs | Acc Float (`val`) | Acc INT8 (`val`) | Caída INT8 | Niveles (`val`) | Score |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|
 | `baseline_resnet56` (Paso 1, CPU) | 58 | 859.492 | 949,0 KB (`971.760 B`) | 48,0 KB | 125,75 M | 72,91 % | 72,59 % | +0,31 pts | ninguno | 1,0000 |
 | `paso02_poda_directa` (Paso 2, CPU) | 22 | 115.054 | 154,2 KB (`157.888 B`) | 30,0 KB | 17,12 M | 61,48 % | 61,21 % | +0,27 pts | ninguno *(a 1,79 pts de Bronce)* | 0,1493 |
+| `paso03_resnet_bronce` (Paso 3, CPU) | 22 | 115.054 | 154,8 KB (`158.560 B`) | 30,0 KB | 17,12 M | 64,17 % | **63,19 %** | +0,98 pts | **Bronce** *(margen +0,19 pts)* | 0,1497 |
+| `paso03_resnet_plata` (Paso 3, CPU) | 16 | 47.060 | 75,7 KB (`77.472 B`) | 24,0 KB | 6,78 M | 56,08 % | 55,30 % | +0,78 pts | ninguno *(a 6,70 pts de Plata)* | 0,0668 |
