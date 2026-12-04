@@ -1,0 +1,146 @@
+======================================================================
+Tema extra 22 — Achicar con factorización (Tucker-2) y recuperar con KD
+======================================================================
+
+[1] Baseline (el profesor)
+  época  1/10  loss 0.7076  acc 0.8240  (6.1 s)
+  época  2/10  loss 0.4257  acc 0.8509  (6.2 s)
+  época  3/10  loss 0.3649  acc 0.8695  (6.0 s)
+  época  4/10  loss 0.3291  acc 0.8725  (6.2 s)
+  época  5/10  loss 0.3060  acc 0.8691  (6.2 s)
+  época  6/10  loss 0.2876  acc 0.8860  (6.4 s)
+  época  7/10  loss 0.2696  acc 0.8915  (6.8 s)
+  época  8/10  loss 0.2611  acc 0.8914  (6.8 s)
+  época  9/10  loss 0.2468  acc 0.8931  (7.1 s)
+  época 10/10  loss 0.2382  acc 0.8944  (7.2 s)
+Baseline: acc 89.44 %  params 29,066  MACs 1,924,992
+
+[2] Tucker-2 con RATIO = 0.125
+Comprimido sin fine-tuning: acc 43.90 %  params 7,186  MACs 209,600
+Rangos (R_in, R_out): {'conv2': [2, 4], 'conv3': [4, 8]}
+
+[3] Baseline + fine-tuning con CE (5 épocas)
+
+--- baseline + FT · semilla 0 ---
+  época  1/5  loss 0.2147  acc 0.9027  (8.0 s)
+  época  2/5  loss 0.2099  acc 0.9051  (8.0 s)
+  época  3/5  loss 0.2069  acc 0.9031  (8.1 s)
+  época  4/5  loss 0.2037  acc 0.9046  (8.0 s)
+  época  5/5  loss 0.2008  acc 0.9063  (8.1 s)
+
+--- baseline + FT · semilla 1 ---
+  época  1/5  loss 0.2144  acc 0.9006  (7.6 s)
+  época  2/5  loss 0.2099  acc 0.9059  (6.9 s)
+  época  3/5  loss 0.2062  acc 0.9036  (7.2 s)
+  época  4/5  loss 0.2030  acc 0.9068  (7.7 s)
+  época  5/5  loss 0.2007  acc 0.9062  (7.4 s)
+
+--- baseline + FT · semilla 2 ---
+  época  1/5  loss 0.2149  acc 0.9044  (7.2 s)
+  época  2/5  loss 0.2096  acc 0.9054  (7.0 s)
+  época  3/5  loss 0.2058  acc 0.9013  (7.1 s)
+  época  4/5  loss 0.2038  acc 0.9061  (7.2 s)
+  época  5/5  loss 0.2015  acc 0.9043  (7.1 s)
+
+[4] Fine-tuning del comprimido
+
+--- etiquetas · semilla 0 ---
+  época  1/5  loss 0.5405  acc 0.8441  (5.6 s)
+  época  2/5  loss 0.3928  acc 0.8577  (6.2 s)
+  época  3/5  loss 0.3622  acc 0.8605  (5.6 s)
+  época  4/5  loss 0.3451  acc 0.8684  (5.6 s)
+  época  5/5  loss 0.3343  acc 0.8711  (5.6 s)
+
+--- etiquetas · semilla 1 ---
+  época  1/5  loss 0.5369  acc 0.8461  (5.4 s)
+  época  2/5  loss 0.3910  acc 0.8575  (5.6 s)
+  época  3/5  loss 0.3617  acc 0.8650  (5.4 s)
+  época  4/5  loss 0.3452  acc 0.8679  (5.5 s)
+  época  5/5  loss 0.3330  acc 0.8677  (5.3 s)
+
+--- etiquetas · semilla 2 ---
+  época  1/5  loss 0.5396  acc 0.8455  (5.7 s)
+  época  2/5  loss 0.3908  acc 0.8577  (6.8 s)
+  época  3/5  loss 0.3626  acc 0.8642  (5.6 s)
+  época  4/5  loss 0.3450  acc 0.8662  (6.9 s)
+  época  5/5  loss 0.3338  acc 0.8693  (6.7 s)
+
+--- salidas · semilla 0 ---
+  época  1/5  loss 1.7226  acc 0.8272  (9.8 s)
+  época  2/5  loss 0.6208  acc 0.8455  (9.7 s)
+  época  3/5  loss 0.4775  acc 0.8524  (10.4 s)
+  época  4/5  loss 0.4103  acc 0.8578  (9.1 s)
+  época  5/5  loss 0.3711  acc 0.8622  (10.0 s)
+
+--- salidas · semilla 1 ---
+  época  1/5  loss 1.7085  acc 0.8280  (10.0 s)
+  época  2/5  loss 0.6172  acc 0.8473  (9.8 s)
+  época  3/5  loss 0.4751  acc 0.8548  (9.9 s)
+  época  4/5  loss 0.4090  acc 0.8582  (10.0 s)
+  época  5/5  loss 0.3703  acc 0.8612  (9.9 s)
+
+--- salidas · semilla 2 ---
+  época  1/5  loss 1.7034  acc 0.8279  (10.0 s)
+  época  2/5  loss 0.6176  acc 0.8456  (9.9 s)
+  época  3/5  loss 0.4764  acc 0.8521  (9.8 s)
+  época  4/5  loss 0.4098  acc 0.8566  (10.0 s)
+  época  5/5  loss 0.3704  acc 0.8594  (10.2 s)
+
+--- salidas_activaciones · semilla 0 ---
+  época  1/5  loss 2.6301  acc 0.8296  (10.6 s)
+  época  2/5  loss 1.2868  acc 0.8471  (11.4 s)
+  época  3/5  loss 1.0252  acc 0.8503  (10.7 s)
+  época  4/5  loss 0.8836  acc 0.8585  (10.8 s)
+  época  5/5  loss 0.7954  acc 0.8596  (10.9 s)
+
+--- salidas_activaciones · semilla 1 ---
+  época  1/5  loss 2.6152  acc 0.8302  (12.3 s)
+  época  2/5  loss 1.2828  acc 0.8471  (12.0 s)
+  época  3/5  loss 1.0219  acc 0.8548  (11.8 s)
+  época  4/5  loss 0.8808  acc 0.8577  (11.1 s)
+  época  5/5  loss 0.7927  acc 0.8585  (10.9 s)
+
+--- salidas_activaciones · semilla 2 ---
+  época  1/5  loss 2.6109  acc 0.8292  (11.1 s)
+  época  2/5  loss 1.2825  acc 0.8467  (10.9 s)
+  época  3/5  loss 1.0226  acc 0.8524  (11.0 s)
+  época  4/5  loss 0.8813  acc 0.8546  (11.1 s)
+  época  5/5  loss 0.7935  acc 0.8591  (12.0 s)
+
+--- sin_etiquetas · semilla 0 ---
+  época  1/5  loss 3.1217  acc 0.8223  (13.4 s)
+  época  2/5  loss 1.3916  acc 0.8407  (13.5 s)
+  época  3/5  loss 1.0874  acc 0.8456  (12.4 s)
+  época  4/5  loss 0.9273  acc 0.8525  (12.3 s)
+  época  5/5  loss 0.8273  acc 0.8540  (12.1 s)
+
+--- sin_etiquetas · semilla 1 ---
+  época  1/5  loss 3.1038  acc 0.8231  (12.1 s)
+  época  2/5  loss 1.3877  acc 0.8429  (11.9 s)
+  época  3/5  loss 1.0845  acc 0.8487  (10.5 s)
+  época  4/5  loss 0.9248  acc 0.8517  (11.4 s)
+  época  5/5  loss 0.8247  acc 0.8552  (12.3 s)
+
+--- sin_etiquetas · semilla 2 ---
+  época  1/5  loss 3.0956  acc 0.8231  (10.6 s)
+  época  2/5  loss 1.3869  acc 0.8390  (12.7 s)
+  época  3/5  loss 1.0847  acc 0.8466  (11.1 s)
+  época  4/5  loss 0.9252  acc 0.8483  (12.2 s)
+  época  5/5  loss 0.8254  acc 0.8551  (12.6 s)
+
+======================================================================
+RESUMEN (media ± desvío, 3 semillas, accuracy de test)
+======================================================================
+Baseline: 89.44 %  (29,066 params, 1,924,992 MACs)
+Comprimido (RATIO 0.125): 7,186 params (24.7 %), 209,600 MACs (10.9 %)
+Comprimido sin fine-tuning: 43.90 %
+
+variante                final             tras 1 época      s por FT
+baseline + FT (CE)      90.56 ± 0.11 %    —                 —
+etiquetas               86.94 ± 0.17 %    84.52 ± 0.10 %    30
+salidas                 86.09 ± 0.14 %    82.77 ± 0.04 %    50
+salidas_activaciones    85.91 ± 0.06 %    82.97 ± 0.05 %    57
+sin_etiquetas           85.48 ± 0.07 %    82.28 ± 0.05 %    61
+[INFO] Resultados guardados en '/home/fzacchigna/projects/ia_compression/examples/factorizacion_kd/outputs/factorizacion_kd.json'
+
+Guardado en /home/fzacchigna/projects/ia_compression/examples/factorizacion_kd/outputs/factorizacion_kd.json

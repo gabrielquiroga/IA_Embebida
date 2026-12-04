@@ -1,5 +1,5 @@
 """
-Sección 6 — Cuantización: Visualización de Resultados
+Sección 9 — Cuantización: Visualización de Resultados
 ======================================================
 Lee el JSON producido por script03.py (barrido de las tres formas de cuantizar) y genera:
   - Una figura con 3 subplots (uno por forma): curvas PTQ y QAT vs. bits.

@@ -1,0 +1,175 @@
+======================================================================
+Sección 12 — KD por activaciones (FitNets)
+======================================================================
+
+[1] Profesor
+Profesor cargado de /home/fzacchigna/projects/ia_compression/examples/knowledge_distillation/models/profesor.pth (no se vuelve a entrenar)
+Profesor: acc 91.54 %  params 241,546  MACs 7,599,872
+Alumno: params 8,778  MACs 510,912
+Capa imitada conv2: profesor 64x14x14, alumno 16x14x14, proyector 1,088 params
+
+[2] Variantes de KD
+
+--- sin_kd · semilla 0 ---
+  época  1/10  loss 0.8540  acc 0.7913  (4.3 s)
+  época  2/10  loss 0.5060  acc 0.8223  (4.3 s)
+  época  3/10  loss 0.4362  acc 0.8475  (4.2 s)
+  época  4/10  loss 0.3950  acc 0.8612  (4.3 s)
+  época  5/10  loss 0.3657  acc 0.8605  (4.2 s)
+  época  6/10  loss 0.3440  acc 0.8729  (4.1 s)
+  época  7/10  loss 0.3274  acc 0.8791  (3.3 s)
+  época  8/10  loss 0.3163  acc 0.8752  (3.1 s)
+  época  9/10  loss 0.3067  acc 0.8759  (3.1 s)
+  época 10/10  loss 0.2951  acc 0.8847  (3.9 s)
+
+--- sin_kd · semilla 1 ---
+  época  1/10  loss 0.9149  acc 0.7850  (4.2 s)
+  época  2/10  loss 0.5254  acc 0.8147  (4.3 s)
+  época  3/10  loss 0.4493  acc 0.8326  (4.3 s)
+  época  4/10  loss 0.4055  acc 0.8546  (3.3 s)
+  época  5/10  loss 0.3751  acc 0.8599  (3.2 s)
+  época  6/10  loss 0.3546  acc 0.8701  (3.1 s)
+  época  7/10  loss 0.3378  acc 0.8715  (3.3 s)
+  época  8/10  loss 0.3236  acc 0.8762  (3.0 s)
+  época  9/10  loss 0.3129  acc 0.8810  (3.3 s)
+  época 10/10  loss 0.3040  acc 0.8769  (3.3 s)
+
+--- sin_kd · semilla 2 ---
+  época  1/10  loss 0.9099  acc 0.7961  (3.2 s)
+  época  2/10  loss 0.5037  acc 0.8279  (3.4 s)
+  época  3/10  loss 0.4341  acc 0.8457  (3.0 s)
+  época  4/10  loss 0.3866  acc 0.8551  (2.7 s)
+  época  5/10  loss 0.3626  acc 0.8629  (3.3 s)
+  época  6/10  loss 0.3395  acc 0.8705  (3.0 s)
+  época  7/10  loss 0.3238  acc 0.8742  (3.3 s)
+  época  8/10  loss 0.3119  acc 0.8775  (3.1 s)
+  época  9/10  loss 0.2988  acc 0.8802  (3.1 s)
+  época 10/10  loss 0.2933  acc 0.8853  (3.3 s)
+
+--- salidas · semilla 0 ---
+  época  1/10  loss 4.7126  acc 0.7735  (11.7 s)
+  época  2/10  loss 1.7929  acc 0.8073  (11.8 s)
+  época  3/10  loss 1.2990  acc 0.8361  (11.8 s)
+  época  4/10  loss 1.0125  acc 0.8500  (13.6 s)
+  época  5/10  loss 0.8429  acc 0.8553  (13.3 s)
+  época  6/10  loss 0.7297  acc 0.8638  (13.2 s)
+  época  7/10  loss 0.6586  acc 0.8703  (12.5 s)
+  época  8/10  loss 0.6037  acc 0.8671  (11.6 s)
+  época  9/10  loss 0.5577  acc 0.8709  (11.6 s)
+  época 10/10  loss 0.5295  acc 0.8763  (11.7 s)
+
+--- salidas · semilla 1 ---
+  época  1/10  loss 5.0722  acc 0.7606  (11.5 s)
+  época  2/10  loss 1.8190  acc 0.8075  (11.7 s)
+  época  3/10  loss 1.3074  acc 0.8361  (11.8 s)
+  época  4/10  loss 1.0228  acc 0.8469  (11.7 s)
+  época  5/10  loss 0.8580  acc 0.8577  (11.7 s)
+  época  6/10  loss 0.7440  acc 0.8632  (11.8 s)
+  época  7/10  loss 0.6717  acc 0.8686  (11.8 s)
+  época  8/10  loss 0.6068  acc 0.8736  (11.7 s)
+  época  9/10  loss 0.5648  acc 0.8657  (11.8 s)
+  época 10/10  loss 0.5297  acc 0.8789  (11.8 s)
+
+--- salidas · semilla 2 ---
+  época  1/10  loss 5.0960  acc 0.7795  (11.9 s)
+  época  2/10  loss 1.6779  acc 0.8213  (11.8 s)
+  época  3/10  loss 1.1957  acc 0.8445  (11.8 s)
+  época  4/10  loss 0.9472  acc 0.8546  (11.8 s)
+  época  5/10  loss 0.7968  acc 0.8542  (11.8 s)
+  época  6/10  loss 0.6938  acc 0.8653  (11.7 s)
+  época  7/10  loss 0.6256  acc 0.8702  (11.8 s)
+  época  8/10  loss 0.5754  acc 0.8734  (11.7 s)
+  época  9/10  loss 0.5358  acc 0.8757  (11.6 s)
+  época 10/10  loss 0.5071  acc 0.8805  (11.7 s)
+
+--- activaciones · semilla 0 ---
+  época  1/10  loss 1.3905  acc 0.8000  (13.8 s)
+  época  2/10  loss 0.6408  acc 0.8416  (13.0 s)
+  época  3/10  loss 0.5064  acc 0.8555  (13.1 s)
+  época  4/10  loss 0.4476  acc 0.8659  (13.0 s)
+  época  5/10  loss 0.4080  acc 0.8661  (12.8 s)
+  época  6/10  loss 0.3812  acc 0.8720  (13.3 s)
+  época  7/10  loss 0.3602  acc 0.8812  (12.8 s)
+  época  8/10  loss 0.3453  acc 0.8757  (13.2 s)
+  época  9/10  loss 0.3360  acc 0.8797  (13.0 s)
+  época 10/10  loss 0.3230  acc 0.8852  (13.3 s)
+
+--- activaciones · semilla 1 ---
+  época  1/10  loss 1.5253  acc 0.7952  (13.8 s)
+  época  2/10  loss 0.7005  acc 0.8368  (14.0 s)
+  época  3/10  loss 0.5354  acc 0.8461  (14.1 s)
+  época  4/10  loss 0.4693  acc 0.8687  (13.8 s)
+  época  5/10  loss 0.4274  acc 0.8713  (14.0 s)
+  época  6/10  loss 0.4012  acc 0.8791  (13.9 s)
+  época  7/10  loss 0.3801  acc 0.8828  (14.0 s)
+  época  8/10  loss 0.3612  acc 0.8849  (14.0 s)
+  época  9/10  loss 0.3491  acc 0.8885  (13.9 s)
+  época 10/10  loss 0.3374  acc 0.8879  (14.0 s)
+
+--- activaciones · semilla 2 ---
+  época  1/10  loss 1.4616  acc 0.8088  (13.8 s)
+  época  2/10  loss 0.6521  acc 0.8409  (14.0 s)
+  época  3/10  loss 0.5170  acc 0.8552  (13.8 s)
+  época  4/10  loss 0.4516  acc 0.8562  (14.0 s)
+  época  5/10  loss 0.4194  acc 0.8631  (14.0 s)
+  época  6/10  loss 0.3901  acc 0.8754  (14.1 s)
+  época  7/10  loss 0.3691  acc 0.8763  (15.2 s)
+  época  8/10  loss 0.3538  acc 0.8733  (15.5 s)
+  época  9/10  loss 0.3399  acc 0.8782  (14.1 s)
+  época 10/10  loss 0.3331  acc 0.8865  (14.8 s)
+
+--- salidas_activaciones · semilla 0 ---
+  época  1/10  loss 5.3414  acc 0.7735  (15.4 s)
+  época  2/10  loss 2.0451  acc 0.8082  (15.6 s)
+  época  3/10  loss 1.4453  acc 0.8375  (14.1 s)
+  época  4/10  loss 1.0986  acc 0.8524  (13.5 s)
+  época  5/10  loss 0.8998  acc 0.8590  (13.4 s)
+  época  6/10  loss 0.7792  acc 0.8671  (13.7 s)
+  época  7/10  loss 0.7026  acc 0.8718  (13.7 s)
+  época  8/10  loss 0.6482  acc 0.8725  (13.7 s)
+  época  9/10  loss 0.6013  acc 0.8761  (13.3 s)
+  época 10/10  loss 0.5717  acc 0.8780  (13.3 s)
+
+--- salidas_activaciones · semilla 1 ---
+  época  1/10  loss 5.9091  acc 0.7647  (13.8 s)
+  época  2/10  loss 2.1491  acc 0.8132  (13.4 s)
+  época  3/10  loss 1.4678  acc 0.8385  (13.7 s)
+  época  4/10  loss 1.1354  acc 0.8504  (13.5 s)
+  época  5/10  loss 0.9562  acc 0.8572  (13.6 s)
+  época  6/10  loss 0.8342  acc 0.8618  (13.4 s)
+  época  7/10  loss 0.7545  acc 0.8680  (13.4 s)
+  época  8/10  loss 0.6819  acc 0.8724  (13.6 s)
+  época  9/10  loss 0.6300  acc 0.8688  (13.7 s)
+  época 10/10  loss 0.5905  acc 0.8801  (13.9 s)
+
+--- salidas_activaciones · semilla 2 ---
+  época  1/10  loss 5.6707  acc 0.7803  (13.6 s)
+  época  2/10  loss 1.8596  acc 0.8236  (13.6 s)
+  época  3/10  loss 1.3235  acc 0.8438  (13.7 s)
+  época  4/10  loss 1.0344  acc 0.8522  (13.9 s)
+  época  5/10  loss 0.8702  acc 0.8577  (14.0 s)
+  época  6/10  loss 0.7615  acc 0.8616  (13.7 s)
+  época  7/10  loss 0.6993  acc 0.8677  (14.4 s)
+  época  8/10  loss 0.6409  acc 0.8699  (13.7 s)
+  época  9/10  loss 0.6002  acc 0.8747  (13.8 s)
+  época 10/10  loss 0.5682  acc 0.8778  (13.6 s)
+
+[3] Mapas de atención de una Camisa
+
+======================================================================
+RESUMEN (media ± desvío, 3 semillas, accuracy de test)
+======================================================================
+Profesor: 91.54 %  (241,546 params)
+Alumno: 8,778 params
+
+variante              accuracy          parecido de mapas     s por entrenamiento
+sin_kd                88.23 ± 0.47 %    0.845 ± 0.032         37
+salidas               87.86 ± 0.21 %    0.826 ± 0.082         121
+activaciones          88.65 ± 0.14 %    0.934 ± 0.019         140
+salidas_activaciones  87.86 ± 0.13 %    0.877 ± 0.034         140
+
+El proyector suma 1,088 parámetros solo durante el entrenamiento. No se despliega: el alumno final es el mismo.
+[INFO] Resultados guardados en '/home/fzacchigna/projects/ia_compression/examples/knowledge_distillation/outputs/kd_activaciones.json'
+
+Guardado en /home/fzacchigna/projects/ia_compression/examples/knowledge_distillation/outputs/kd_activaciones.json
+TIEMPO 1318.32 s

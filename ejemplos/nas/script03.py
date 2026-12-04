@@ -1,5 +1,5 @@
 """
-Sección 10c — NAS multi-objetivo: frente de Pareto en un MLP
+Sección 13c — NAS multi-objetivo: frente de Pareto en un MLP
 =============================================================
 Muestra el concepto central de NAS multi-objetivo: buscar el mejor equilibrio
 entre accuracy y eficiencia (número de parámetros).

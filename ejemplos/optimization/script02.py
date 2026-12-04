@@ -1,5 +1,5 @@
 """
-Sección 9 — Optimización Algorítmica: Fusion de Operadores (dos casos)
+Sección 14 — Optimización Algorítmica: Fusion de Operadores (dos casos)
 =======================================================================
 Demuestra que el orden de las capas determina DÓNDE se fusiona una BatchNorm:
 

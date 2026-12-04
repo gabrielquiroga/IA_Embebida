@@ -1,0 +1,109 @@
+======================================================================
+Sección 12 — KD por salidas en CIFAR-100 (script02.py)
+======================================================================
+
+Corrida en una GPU, con tres corridas de alumnos en paralelo (los tiempos
+entre corchetes son por corrida). En CPU lleva días.
+
+[1] Profesor
+profesor resnet18: 200 épocas ...
+profesor resnet18: 79.37 %  [2365 s]
+
+[2] Alumnos (una línea por corrida: alumno, variante, semilla)
+resnet20 ce_todos s0: 66.24 %  [395 s]
+resnet20 ce_todos s1: 66.56 %  [395 s]
+resnet20 ce_todos s2: 67.42 %  [394 s]
+resnet20 ce_pocos s0: 35.64 %  [417 s]
+resnet20 ce_pocos s1: 36.02 %  [416 s]
+resnet20 ce_pocos s2: 35.11 %  [415 s]
+resnet20 kd_pocos s0: 42.19 %  [659 s]
+resnet20 kd_pocos s1: 43.57 %  [658 s]
+resnet20 kd_pocos s2: 43.53 %  [657 s]
+resnet20 kd_todos_t4 s0: 67.53 %  [642 s]
+resnet20 kd_todos_t4 s1: 66.24 %  [642 s]
+resnet20 kd_todos_t4 s2: 67.25 %  [642 s]
+resnet20 kd_todos_t2 s0: 67.67 %  [652 s]
+resnet20 kd_todos_t2 s1: 67.65 %  [652 s]
+resnet20 kd_todos_t2 s2: 67.29 %  [651 s]
+
+resnet8 ce_todos s0: 57.07 %  [188 s]
+resnet8 ce_todos s1: 57.47 %  [188 s]
+resnet8 ce_todos s2: 57.18 %  [187 s]
+resnet8 ce_pocos s0: 32.54 %  [191 s]
+resnet8 ce_pocos s1: 32.76 %  [189 s]
+resnet8 ce_pocos s2: 33.44 %  [189 s]
+resnet8 kd_pocos s0: 39.96 %  [481 s]
+resnet8 kd_pocos s1: 40.00 %  [480 s]
+resnet8 kd_pocos s2: 38.94 %  [481 s]
+resnet8 kd_todos_t4 s0: 53.09 %  [479 s]
+resnet8 kd_todos_t4 s1: 52.94 %  [479 s]
+resnet8 kd_todos_t4 s2: 52.84 %  [479 s]
+resnet8 kd_todos_t2 s0: 56.85 %  [482 s]
+resnet8 kd_todos_t2 s1: 57.93 %  [482 s]
+resnet8 kd_todos_t2 s2: 58.57 %  [481 s]
+
+cnn_32_64_128 ce_todos s0: 56.14 %  [127 s]
+cnn_32_64_128 ce_todos s1: 55.57 %  [127 s]
+cnn_32_64_128 ce_todos s2: 56.07 %  [127 s]
+cnn_32_64_128 ce_pocos s0: 35.79 %  [128 s]
+cnn_32_64_128 ce_pocos s1: 35.34 %  [128 s]
+cnn_32_64_128 ce_pocos s2: 36.03 %  [128 s]
+cnn_32_64_128 kd_pocos s0: 42.36 %  [436 s]
+cnn_32_64_128 kd_pocos s1: 42.03 %  [436 s]
+cnn_32_64_128 kd_pocos s2: 41.82 %  [436 s]
+cnn_32_64_128 kd_todos_t4 s0: 52.34 %  [437 s]
+cnn_32_64_128 kd_todos_t4 s1: 52.54 %  [436 s]
+cnn_32_64_128 kd_todos_t4 s2: 52.37 %  [436 s]
+cnn_32_64_128 kd_todos_t2 s0: 56.70 %  [437 s]
+cnn_32_64_128 kd_todos_t2 s1: 56.40 %  [436 s]
+cnn_32_64_128 kd_todos_t2 s2: 56.81 %  [436 s]
+
+cnn_16_32_64 ce_todos s0: 46.28 %  [86 s]
+cnn_16_32_64 ce_todos s1: 46.40 %  [86 s]
+cnn_16_32_64 ce_todos s2: 46.74 %  [87 s]
+cnn_16_32_64 ce_pocos s0: 33.18 %  [87 s]
+cnn_16_32_64 ce_pocos s1: 32.98 %  [87 s]
+cnn_16_32_64 ce_pocos s2: 32.48 %  [87 s]
+cnn_16_32_64 kd_pocos s0: 35.53 %  [405 s]
+cnn_16_32_64 kd_pocos s1: 35.61 %  [405 s]
+cnn_16_32_64 kd_pocos s2: 36.22 %  [404 s]
+cnn_16_32_64 kd_todos_t4 s0: 41.64 %  [404 s]
+cnn_16_32_64 kd_todos_t4 s1: 40.95 %  [403 s]
+cnn_16_32_64 kd_todos_t4 s2: 42.24 %  [403 s]
+cnn_16_32_64 kd_todos_t2 s0: 46.74 %  [403 s]
+cnn_16_32_64 kd_todos_t2 s1: 47.30 %  [404 s]
+cnn_16_32_64 kd_todos_t2 s2: 47.36 %  [403 s]
+
+[3] Resumen (script02.py --juntar)
+
+Profesor resnet18: 79.37 %  (11,220,132 parámetros, 555,468,800 MACs)
+
+resnet20  (278,324 parámetros, 40,818,944 MACs)
+  ce_todos       66.74 ± 0.61 %  (n=3)
+  ce_pocos       35.59 ± 0.46 %  (n=3)
+  kd_pocos       43.10 ± 0.79 %  (n=3)   +7.51 vs ce_pocos (todas las semillas arriba)
+  kd_todos_t4    67.01 ± 0.68 %  (n=3)   +0.27 vs ce_todos
+  kd_todos_t2    67.54 ± 0.21 %  (n=3)   +0.80 vs ce_todos
+
+resnet8  (83,892 parámetros, 12,507,392 MACs)
+  ce_todos       57.24 ± 0.21 %  (n=3)
+  ce_pocos       32.91 ± 0.47 %  (n=3)
+  kd_pocos       39.63 ± 0.60 %  (n=3)   +6.72 vs ce_pocos (todas las semillas arriba)
+  kd_todos_t4    52.96 ± 0.13 %  (n=3)   -4.28 vs ce_todos (todas abajo)
+  kd_todos_t2    57.78 ± 0.87 %  (n=3)   +0.54 vs ce_todos
+
+cnn_32_64_128  (106,372 parámetros, 10,334,720 MACs)
+  ce_todos       55.93 ± 0.31 %  (n=3)
+  ce_pocos       35.72 ± 0.35 %  (n=3)
+  kd_pocos       42.07 ± 0.27 %  (n=3)   +6.35 vs ce_pocos (todas las semillas arriba)
+  kd_todos_t4    52.42 ± 0.11 %  (n=3)   -3.51 vs ce_todos (todas abajo)
+  kd_todos_t2    56.64 ± 0.21 %  (n=3)   +0.71 vs ce_todos (todas las semillas arriba)
+
+cnn_16_32_64  (30,196 parámetros, 2,808,064 MACs)
+  ce_todos       46.47 ± 0.24 %  (n=3)
+  ce_pocos       32.88 ± 0.36 %  (n=3)
+  kd_pocos       35.79 ± 0.38 %  (n=3)   +2.91 vs ce_pocos (todas las semillas arriba)
+  kd_todos_t4    41.61 ± 0.65 %  (n=3)   -4.86 vs ce_todos (todas abajo)
+  kd_todos_t2    47.13 ± 0.34 %  (n=3)   +0.66 vs ce_todos
+
+Guardado: outputs/kd_cifar100.json

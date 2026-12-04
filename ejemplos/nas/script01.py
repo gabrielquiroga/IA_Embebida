@@ -1,5 +1,5 @@
 """
-Sección 10 — Neural Architecture Search (NAS): Búsqueda en Grilla
+Sección 13 — Neural Architecture Search (NAS): Búsqueda en Grilla
 ==================================================================
 ⚠️  ENFOQUE INGENUO / BRUTE FORCE
 Este script recorre exhaustivamente un espacio de arquitecturas entrenando cada

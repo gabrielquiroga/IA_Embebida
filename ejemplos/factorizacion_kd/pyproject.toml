@@ -1,0 +1,19 @@
+[project]
+name = "ia-embebida-factorizacion-kd"
+version = "0.1.0"
+description = "CEIA IA Embebida - extra: factorización + KD (PyTorch)"
+readme = "README.md"
+requires-python = ">=3.10,<3.12"
+dependencies = [
+    "torch>=2.0.0",
+    "torchvision>=0.15.0",
+    "torchinfo>=1.8.0",
+    "numpy>=1.24.0",
+    "matplotlib>=3.7.0",
+    "scipy>=1.10.0",
+    "scikit-learn>=1.2.0",
+    "tqdm>=4.65.0",
+]
+
+[tool.uv]
+managed = true

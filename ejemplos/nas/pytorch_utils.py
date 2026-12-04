@@ -1,5 +1,5 @@
 """
-Utilidades compartidas para los scripts de PyTorch (secciones 7-11).
+Utilidades compartidas para los scripts de PyTorch (secciones 10 a 14).
 
 Provee:
 - get_dataloaders()      : DataLoaders de Fashion MNIST

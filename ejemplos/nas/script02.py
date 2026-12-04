@@ -1,5 +1,5 @@
 """
-Sección 10b — DARTS simplificado
+Sección 13b — DARTS simplificado
 =================================
 Implementa el mecanismo central de DARTS (Differentiable Architecture Search)
 sobre Fashion MNIST en tres fases:

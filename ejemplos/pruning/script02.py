@@ -1,5 +1,5 @@
 """
-Sección 7 — Pruning: Criterio basado en magnitud de pesos
+Sección 10 — Pruning: Criterio basado en magnitud de pesos
 ===========================================================
 Aplica pruning estructurado (a nivel de filtros Conv2d) usando como criterio
 la norma L1 de los pesos de cada filtro. Es el criterio más simple posible:

@@ -1,5 +1,5 @@
 """
-Sección 7 — Pruning
+Sección 10 — Pruning
 ====================
 Demuestra la diferencia entre pruning no estructurado y estructurado sobre una CNN
 entrenada en Fashion MNIST.

@@ -3,61 +3,75 @@
     <section>
         <h2 class="gradient-text">11. Factorización</h2>
         <p>Reemplazar una capa grande por varias más chicas</p>
-        <ul style="font-size: 0.75em; text-align: left; max-width: 750px; margin: 1.2rem auto;">
-            <li style="margin-bottom: 0.3rem;">Rango bajo y repaso de la SVD</li>
-            <li style="margin-bottom: 0.3rem;">Dos formas de ejecutar una capa factorizada</li>
-            <li style="margin-bottom: 0.3rem;">Qué se factoriza y cuándo: SVD, Tucker-2, convoluciones separables, LoRA</li>
-            <li style="margin-bottom: 0.3rem;">Ejemplo en código: SVD en un MLP y convoluciones factorizadas</li>
-            <li>Lo que no se ve en los MACs, y qué sirve para el TP</li>
+        <ul style="font-size: 0.75em; text-align: left; max-width: 780px; margin: 1.2rem auto;">
+            <li style="margin-bottom: 0.3rem;">Rango bajo (low rank): la idea, con un MLP de ejemplo y un ejercicio</li>
+            <li style="margin-bottom: 0.3rem;">SVD: cómo encontrar la factorización, y SVD en el MLP
+                (<code>script01.py</code>)</li>
+            <li style="margin-bottom: 0.3rem;">Convoluciones: Tucker, CP, depthwise y espacial
+                (<code>script02.py</code>)</li>
+            <li>Lo que no se ve en los parámetros y MACs, y LoRA</li>
         </ul>
         <aside class="notes">
-            <p>Factorizar es aproximar una matriz (o un tensor) de pesos por un producto de piezas más chicas. Cada pieza se ejecuta como una capa, así que una capa grande pasa a ser dos o tres capas chicas.</p>
-            <p>Es matemática anterior al machine learning (compresión de imágenes, análisis de datos), pero en redes aparece de dos maneras: aplicada a un modelo ya entrenado, o directamente en el diseño de la arquitectura (MobileNet).</p>
+            <p>Factorizar es aproximar una matriz (o un tensor) de pesos por un producto de piezas más chicas. Cada
+                pieza se ejecuta como una capa, así que una capa grande pasa a ser dos o tres capas chicas.</p>
+            <p>Es matemática anterior al machine learning (compresión de imágenes, análisis de datos), pero en redes
+                aparece de dos maneras: aplicada a un modelo ya entrenado, o directamente en el diseño de la
+                arquitectura (MobileNet).</p>
+            <p>Recorrido: primero la idea con capas densas, después cómo se calcula (SVD) y un ejemplo en código; recién
+                ahí las convoluciones, que tienen más dimensiones para factorizar.</p>
         </aside>
     </section>
 
+    <!-- ===================== RANGO BAJO ===================== -->
+
     <section>
-        <h3>Rango bajo: W ≈ U · V</h3>
-        <div style="font-size: 0.72em; text-align: left;">
-            <p>Una capa densa con <em>n</em> entradas y <em>m</em> salidas es una matriz <strong>W (m × n)</strong>.
-                Si su rango efectivo es bajo, se puede aproximar con dos matrices más chicas:</p>
-            <div style="background: rgba(255,255,255,0.1); padding: 0.8rem; border-radius: 0.5rem; text-align: center; margin: 0.8rem 0; font-size: 1.1em;">
-                <code>W<sub>(m×n)</sub> ≈ U<sub>(m×r)</sub> · V<sub>(r×n)</sub></code>, con <em>r</em> ≪ <em>m</em>, <em>n</em>
+        <h3>Rango bajo (low rank): W ≈ U · V</h3>
+        <div style="font-size: 0.66em; text-align: left;">
+            <p style="margin-top: 0;">Una capa densa con <em>n</em> entradas y <em>m</em> salidas es una matriz
+                <strong>W (m × n)</strong>. Si su rango es bajo, se puede escribir con dos matrices más delgadas:
+            </p>
+            <div style="text-align: center;">
+                <img src="figures/factorizacion-rango_bajo.png" style="max-height: 230px; margin: 0.2rem 0;">
             </div>
-            <ul>
-                <li style="margin-bottom: 0.4rem;">Se guardan <strong>r · (m + n)</strong> valores en lugar de <strong>m · n</strong>.</li>
-                <li style="margin-bottom: 0.4rem;">Ejemplo: m = n = 1000 y r = 10 → de 1 000 000 a 20 000 parámetros.</li>
+            <ul style="margin-top: 0.3rem;">
+                <li style="margin-bottom: 0.3rem;">Se guardan <strong>r · (m + n)</strong> valores en lugar de
+                    <strong>m · n</strong>. Con m = n = 1000 y r = 10: de 1&nbsp;000&nbsp;000 a 20&nbsp;000.
+                </li>
                 <li>El rango <em>r</em> fija el compromiso entre compresión y error de aproximación.</li>
             </ul>
-            <p class="fragment" style="margin-top: 0.8rem; color: #ffb86c;">¿Por qué una matriz entrenada tendría rango
+            <p class="fragment" style="margin-top: 0.5rem; color: #ffb86c;">¿Por qué una matriz entrenada tendría rango
                 bajo? ¿Y esto ahorra solo memoria, o también operaciones?</p>
         </div>
         <aside class="notes">
-            <p>El rango es la cantidad de direcciones independientes que usa la matriz. Una matriz de rango r se puede escribir exactamente como U·V con r columnas en U.</p>
-            <p>Las matrices entrenadas no son de rango bajo exacto, pero suelen concentrar casi toda la "energía" en pocas direcciones. Lo vamos a medir en el ejemplo: en la primera capa del MLP, 16 de 64 valores singulares juntan el 83.5 % de la energía; con los pesos aleatorios del inicio, solo el 34.6 %. El entrenamiento genera esa estructura.</p>
-            <p>La segunda pregunta es la que se respondió mal en la edición pasada; la vemos dos diapos más adelante.</p>
+            <p>El rango es la cantidad de direcciones independientes que usa la matriz: el número de columnas (o filas)
+                linealmente independientes. Una matriz de rango r se puede escribir exactamente como U·V con r columnas
+                en U.</p>
+            <p>En el dibujo, una matriz de 8 × 6 de rango 2 se guarda con 28 valores en lugar de 48.</p>
+            <p>Las matrices entrenadas no son de rango bajo exacto, pero suelen concentrar casi toda la "energía" en
+                pocas direcciones. Lo vamos a medir en el ejemplo en código.</p>
+            <p>La segunda pregunta es la que se respondió mal en la edición pasada; la vemos en las dos diapos que
+                siguen.</p>
         </aside>
     </section>
 
     <section>
-        <h3>Repaso: descomposición en valores singulares (SVD)</h3>
+        <h3>Una capa factorizada son dos capas</h3>
         <div style="font-size: 0.66em; text-align: left;">
-            <p>Toda matriz se descompone como <code>W = U Σ V<sup>T</sup></code>: U y V tienen columnas ortonormales
-                (direcciones) y Σ es diagonal, con los <strong>valores singulares</strong> ordenados σ<sub>1</sub> ≥
-                σ<sub>2</sub> ≥ … ≥ 0.</p>
-            <ul style="margin-top: 0.3rem;">
-                <li style="margin-bottom: 0.3rem;">Quedarse con los <em>k</em> más grandes da la <strong>mejor
-                    aproximación de rango k</strong> (teorema de Eckart–Young).</li>
-                <li>La energía de la matriz es Σσ<sup>2</sup>: lo que se pierde es la energía de los σ descartados.</li>
-            </ul>
-            <div style="text-align: center; margin-top: 0.5rem;">
-                <img src="figures/factorizacion-svd_imagen.png" style="max-height: 250px; margin: 0;">
+            <p style="margin-top: 0;"><code>y = W x ≈ U (V x)</code>: primero V lleva la entrada a <em>r</em> valores, y
+                después U los lleva a las <em>m</em> salidas.</p>
+            <div style="text-align: center;">
+                <img src="figures/factorizacion-dos_capas.png" style="max-height: 300px; margin: 0.2rem 0;">
             </div>
+            <p>Cada conexión es un peso y un MAC: <strong>m · n</strong> contra <strong>r · (m + n)</strong>. La
+                factorización ahorra memoria <strong>y</strong> operaciones.</p>
         </div>
         <aside class="notes">
-            <p>Para CESE, que quizás no la vieron: es una generalización de la diagonalización a matrices no cuadradas. Los valores singulares cumplen el papel de los autovalores: miden cuánto "estira" la matriz en cada dirección.</p>
-            <p>La foto es la del gato de la demo de la clase 1, en grises (96 × 96). Con rango 8 ya se reconoce la forma; con 24 (que guarda la mitad de los números) se ve casi igual. Guardar la versión de rango k cuesta k·(96 + 96) valores.</p>
-            <p>Con una capa de la red pasa lo mismo: si los σ caen rápido, con pocos se aproxima bien.</p>
+            <p>Respuesta a la segunda pregunta: si se ejecuta como dos capas, ahorra operaciones además de memoria.</p>
+            <p>La capa del medio es un cuello de botella de r valores, como en un autoencoder. No hay activación entre
+                las dos capas: es la misma función lineal, solo escrita de otra forma. Con una ReLU en el medio sería
+                otra red.</p>
+            <p>En el dibujo: 6 entradas, 5 salidas y r = 2. Con números tan chicos el ahorro es modesto (22 contra 30);
+                con capas grandes es enorme.</p>
         </aside>
     </section>
 
@@ -66,12 +80,14 @@
         <div style="font-size: 0.66em; text-align: left;">
             <div style="display: flex; gap: 1rem;">
                 <div style="flex: 1; background: rgba(255,85,85,0.1); padding: 0.7rem; border-radius: 0.5rem;">
-                    <p style="margin: 0 0 0.3rem;"><strong style="color: #ff5555;">Reconstruir W y multiplicar</strong></p>
+                    <p style="margin: 0 0 0.3rem;"><strong style="color: #ff5555;">Reconstruir W y multiplicar</strong>
+                    </p>
                     <p style="margin: 0 0 0.3rem;"><code>W̃ = U · V</code>, después <code>y = W̃ x</code></p>
                     <ul style="margin: 0;">
                         <li>Guarda r · (m + n) valores.</li>
                         <li>Para ejecutar necesita W̃ entera en RAM y hace <strong>m · n</strong> MACs.</li>
-                        <li>Solo ahorra almacenamiento. En un micro, donde la RAM es más escasa que la flash, es peor.</li>
+                        <li>Solo ahorra almacenamiento. En un micro, donde la RAM es más escasa que la flash, es peor.
+                        </li>
                     </ul>
                 </div>
                 <div style="flex: 1; background: rgba(80,250,123,0.1); padding: 0.7rem; border-radius: 0.5rem;">
@@ -84,200 +100,289 @@
                     </ul>
                 </div>
             </div>
-            <div style="background: rgba(255,255,255,0.1); padding: 0.6rem; border-radius: 0.5rem; text-align: center; margin-top: 0.8rem; font-size: 1.1em;">
+            <div
+                style="background: rgba(255,255,255,0.1); padding: 0.6rem; border-radius: 0.5rem; text-align: center; margin-top: 0.8rem; font-size: 1.1em;">
                 Conviene si r · (m + n) &lt; m · n, es decir, si <code>r &lt; m · n / (m + n)</code> (rango límite)
             </div>
         </div>
         <aside class="notes">
-            <p>Respuesta a la pregunta anterior: si se ejecuta como dos capas, la factorización ahorra operaciones además de memoria.</p>
-            <p>Ojo: en la edición pasada se dijo que la SVD no reducía MACs y que por eso servía más en la nube. Era un error que venía de un bug del script: en la tabla imprimía los MACs del baseline para todos los modelos factorizados. Ya está corregido.</p>
-            <p>Reconstruir W tiene sentido para guardar o transmitir el modelo comprimido (por ejemplo, descargarlo), no para ejecutarlo en un micro: necesita la matriz entera en RAM. Si además se reconstruye en cada inferencia, se suman r · m · n MACs más.</p>
-            <p>El rango límite es el punto en que las dos matrices ocupan lo mismo que la original. Por encima, factorizar empeora todo.</p>
+            <p>Ojo: en la edición pasada se dijo que la SVD no reducía MACs y que por eso servía más en la nube. Era un
+                error que venía de un bug del script: en la tabla imprimía los MACs del baseline para todos los modelos
+                factorizados. Ya está corregido.</p>
+            <p>Reconstruir W tiene sentido para guardar o transmitir el modelo comprimido (por ejemplo, descargarlo), no
+                para ejecutarlo en un micro: necesita la matriz entera en RAM. Si además se reconstruye en cada
+                inferencia, se suman r · m · n MACs más.</p>
+            <p>El rango límite es el punto en que las dos matrices ocupan lo mismo que la original. Por encima,
+                factorizar empeora todo.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Ejemplo: un MLP para Fashion MNIST</h3>
+        <div style="font-size: 0.66em; text-align: left;">
+            <p style="margin-top: 0;">Clasifica imágenes de 28 × 28 píxeles (784 valores) en 10 clases de ropa, con
+                capas
+                densas <strong>784 → 64 → 32 → 16 → 10</strong> y ReLU entre ellas. Es el mismo MLP de cuantización.</p>
+            <table style="width: 85%; margin: 0.6rem auto; border-collapse: collapse;">
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="text-align: left; padding: 0.3rem;">Capa</th>
+                        <th style="text-align: left; padding: 0.3rem;">Entradas → salidas</th>
+                        <th style="text-align: right; padding: 0.3rem;">Pesos = MACs</th>
+                        <th style="text-align: right; padding: 0.3rem;">% del total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 0.3rem;">fc1</td>
+                        <td style="padding: 0.3rem;">784 → 64</td>
+                        <td style="text-align: right; padding: 0.3rem;">50&nbsp;176</td>
+                        <td style="text-align: right; padding: 0.3rem;">94.9&nbsp;%</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;">fc2</td>
+                        <td style="padding: 0.3rem;">64 → 32</td>
+                        <td style="text-align: right; padding: 0.3rem;">2&nbsp;048</td>
+                        <td style="text-align: right; padding: 0.3rem;">3.9&nbsp;%</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;">fc3</td>
+                        <td style="padding: 0.3rem;">32 → 16</td>
+                        <td style="text-align: right; padding: 0.3rem;">512</td>
+                        <td style="text-align: right; padding: 0.3rem;">1.0&nbsp;%</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;">fc4</td>
+                        <td style="padding: 0.3rem;">16 → 10</td>
+                        <td style="text-align: right; padding: 0.3rem;">160</td>
+                        <td style="text-align: right; padding: 0.3rem;">0.3&nbsp;%</td>
+                    </tr>
+                    <tr style="border-top: 2px solid #44475a;">
+                        <td style="padding: 0.3rem;"><strong>Total</strong></td>
+                        <td></td>
+                        <td style="text-align: right; padding: 0.3rem;"><strong>52&nbsp;896</strong></td>
+                        <td style="text-align: right; padding: 0.3rem;">+ 122 bias</td>
+                    </tr>
+                </tbody>
+            </table>
+            <p class="fragment" style="margin-top: 0.5rem; color: #ffb86c;">¿Qué capa vale la pena factorizar?</p>
+        </div>
+        <aside class="notes">
+            <p>En una capa densa, cada peso se usa una vez por inferencia: pesos y MACs son el mismo número.</p>
+            <p>Respuesta: casi todo está en fc1 (95&nbsp;%). Es la única donde factorizar cambia algo de verdad. Este es
+                el MLP que vamos a usar en el ejercicio y después en <code>script01.py</code>.</p>
         </aside>
     </section>
 
     <section>
         <h3>Ejercicio: ¿hasta qué rango conviene?</h3>
-        <div style="font-size: 0.72em; text-align: left;">
-            <p>La primera capa del MLP del ejemplo es <strong>Linear(784 → 64)</strong>: 50 176 pesos y 50 176 MACs.</p>
-            <ol style="margin-top: 0.5rem;">
-                <li style="margin-bottom: 0.4rem;">¿A partir de qué rango deja de convenir factorizarla?</li>
-                <li>Con r = 16, ¿cuántos MACs hace la capa factorizada?</li>
+        <div style="font-size: 0.6em; text-align: left;">
+            <p style="margin-top: 0;">Con el MLP de la diapo anterior:</p>
+            <ol style="margin-top: 0.3rem;">
+                <li style="margin-bottom: 0.3rem;">¿A partir de qué rango deja de convenir factorizar
+                    <strong>fc1</strong>,
+                    Linear(784 → 64)?</li>
+                <li style="margin-bottom: 0.3rem;">Con ese rango límite, r = 59, ¿cuántos MACs hace fc1 factorizada?
+                </li>
+                <li style="margin-bottom: 0.3rem;">Con r = 16, ¿cuántos MACs hace fc1 factorizada?</li>
+                <li>¿Y la última capa, <strong>fc4</strong>, Linear(16 → 10)?</li>
             </ol>
-            <div class="fragment" style="margin-top: 0.8rem; background: rgba(80,250,123,0.1); padding: 0.6rem 0.8rem; border-radius: 0.5rem;">
-                <p style="margin: 0;">1. Rango límite: 784 · 64 / (784 + 64) = 50 176 / 848 ≈ <strong>59</strong>.</p>
+            <div class="fragment"
+                style="margin-top: 0.6rem; background: rgba(80,250,123,0.1); padding: 0.5rem 0.8rem; border-radius: 0.5rem;">
+                <p style="margin: 0;">1. Rango límite: 784 · 64 / (784 + 64) = 50&nbsp;176 / 848 ≈ <strong>59</strong>.
+                </p>
             </div>
-            <div class="fragment" style="margin-top: 0.5rem; background: rgba(80,250,123,0.1); padding: 0.6rem 0.8rem; border-radius: 0.5rem;">
-                <p style="margin: 0;">2. 16 · (784 + 64) = <strong>13 568</strong> MACs, un 73 % menos.</p>
+            <div class="fragment"
+                style="margin-top: 0.4rem; background: rgba(80,250,123,0.1); padding: 0.5rem 0.8rem; border-radius: 0.5rem;">
+                <p style="margin: 0;">2. 59 · (784 + 64) = <strong>50&nbsp;032</strong> MACs: solo 144 menos que
+                    50&nbsp;176
+                    (0.3&nbsp;%). En el límite, factorizar casi no gana nada.</p>
             </div>
-            <p class="fragment" style="margin-top: 0.8rem; color: #ffb86c;">¿Y la última capa, Linear(16 → 10)? Su límite es
-                ≈ 6: casi no hay nada que ganar.</p>
+            <div class="fragment"
+                style="margin-top: 0.4rem; background: rgba(80,250,123,0.1); padding: 0.5rem 0.8rem; border-radius: 0.5rem;">
+                <p style="margin: 0;">3. 16 · (784 + 64) = <strong>13&nbsp;568</strong> MACs, un 73&nbsp;% menos que
+                    50&nbsp;176.</p>
+            </div>
+            <div class="fragment"
+                style="margin-top: 0.4rem; background: rgba(255,184,108,0.1); padding: 0.5rem 0.8rem; border-radius: 0.5rem;">
+                <p style="margin: 0;">4. Su límite es 16 · 10 / 26 ≈ 6, de un rango máximo de 10. Con r = 4 ahorraría 56
+                    de
+                    sus 160 pesos (el 0.1&nbsp;% del MLP), a cambio de descartar 6 de sus 10 direcciones en la capa de
+                    salida.
+                    <strong>No vale la pena.</strong>
+                </p>
+            </div>
         </div>
         <aside class="notes">
-            <p>Dos o tres minutos, que cada uno lo calcule antes de mostrar la respuesta.</p>
-            <p>La cuenta del límite sale de igualar r·(m + n) con m·n. Cuanto más "rectangular" la matriz, más cerca queda el límite del lado chico: acá 59 de 64.</p>
-            <p>Las capas chicas casi no se pueden factorizar. Por eso el script solo factoriza una capa si el rango elegido está por debajo de su límite: con r = 16, solo fc1 y fc2.</p>
+            <p>Dos o tres minutos, que cada uno lo calcule antes de mostrar las respuestas.</p>
+            <p>La cuenta del límite sale de igualar r · (m + n) con m · n. Cuanto más "rectangular" la matriz, más cerca
+                queda el límite del lado chico: en fc1, 59 de un máximo de 64.</p>
+            <p>La pregunta 2 muestra qué quiere decir "límite": con r = 59 las dos capas hacen prácticamente las mismas
+                cuentas que la original (59.17 da exactamente 50 176; como r tiene que ser entero, con 59 queda apenas
+                por debajo). Encima, truncar descarta 5 de los 64 valores singulares: se pierde algo de precisión sin
+                ganar nada. El ahorro aparece recién con r bastante menor que el límite, como en la pregunta 3.</p>
+            <p>Sobre fc4: el límite siempre queda por debajo de la mitad del lado mayor, y en una capa de 16 × 10 eso
+                deja poquísimo margen. Para ahorrar algo hay que tirar casi la mitad del rango, en la capa que decide la
+                clase, por un ahorro despreciable. Regla práctica: factorizar las capas grandes y dejar las chicas,
+                sobre todo la primera y la última.</p>
+            <p>Límites de cada capa: fc1 ≈ 59, fc2 ≈ 21, fc3 ≈ 11, fc4 ≈ 6.</p>
+        </aside>
+    </section>
+
+    <!-- ===================== SVD ===================== -->
+
+    <section>
+        <h3>SVD: descomposición en valores singulares</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;">¿Cómo se encuentran U y V? Con la SVD: toda matriz se escribe como
+                <code>W = U Σ V<sup>T</sup></code>.
+            </p>
+            <div style="text-align: center;">
+                <img src="figures/factorizacion-svd_diagrama.png" style="max-height: 230px; margin: 0.2rem 0;">
+            </div>
+            <ul style="margin-top: 0.3rem;">
+                <li style="margin-bottom: 0.3rem;">U y V tienen columnas ortonormales (direcciones); Σ es diagonal, con
+                    los
+                    <strong>valores singulares</strong> ordenados σ<sub>1</sub> ≥ σ<sub>2</sub> ≥ … ≥ 0.
+                </li>
+                <li style="margin-bottom: 0.3rem;"><strong>Truncar a k</strong>: quedarse con las k primeras columnas de
+                    U,
+                    los k primeros σ y las k primeras filas de V<sup>T</sup>. Es la mejor aproximación de rango k
+                    (teorema de <a href="https://doi.org/10.1007/BF02288367" target="_blank"
+                        rel="noopener">Eckart–Young</a>).</li>
+                <li>Las dos matrices de la factorización son U<sub>k</sub> Σ<sub>k</sub> (m × k) y
+                    V<sub>k</sub><sup>T</sup> (k × n).</li>
+            </ul>
+        </div>
+        <aside class="notes">
+            <p>Para CESE, que quizás no la vieron: es una generalización de la diagonalización a matrices no cuadradas.
+                Los valores singulares cumplen el papel de los autovalores: miden cuánto "estira" la matriz en cada
+                dirección.</p>
+            <p>p = mín(m, n) es el rango máximo posible. Truncar es descartar las direcciones que menos estiran: en el
+                dibujo, todo lo que no está en color.</p>
+            <p>"Mejor" quiere decir con el menor error cuadrático (norma de Frobenius) entre todas las matrices de rango
+                k.</p>
         </aside>
     </section>
 
     <section>
-        <h3>Qué se factoriza y cuándo</h3>
-        <div style="font-size: 0.56em;">
-            <table style="width: 100%; border-collapse: collapse;">
-                <thead>
-                    <tr style="border-bottom: 2px solid #44475a;">
-                        <th style="text-align: left; padding: 0.3rem;">Técnica</th>
-                        <th style="text-align: left; padding: 0.3rem;">Qué factoriza</th>
-                        <th style="text-align: left; padding: 0.3rem;">Cuándo</th>
-                        <th style="text-align: left; padding: 0.3rem;">Dónde aparece</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr><td style="padding: 0.3rem;"><strong style="color: #bd93f9;">SVD truncada</strong></td><td style="padding: 0.3rem;">La matriz de una capa densa</td><td style="padding: 0.3rem;">Después de entrenar (+ FT)</td><td style="padding: 0.3rem;">Capas densas grandes</td></tr>
-                    <tr><td style="padding: 0.3rem;"><strong style="color: #ffb86c;">Tucker-2</strong></td><td style="padding: 0.3rem;">Los canales de entrada y de salida de una conv</td><td style="padding: 0.3rem;">Después de entrenar (+ FT)</td><td style="padding: 0.3rem;">Kim et al., 2016</td></tr>
-                    <tr><td style="padding: 0.3rem;"><strong style="color: #ffb86c;">CP</strong></td><td style="padding: 0.3rem;">Todas las dimensiones del kernel</td><td style="padding: 0.3rem;">Después de entrenar (+ FT)</td><td style="padding: 0.3rem;">Lebedev et al., 2015</td></tr>
-                    <tr><td style="padding: 0.3rem;"><strong style="color: #50fa7b;">Espacial k×1 + 1×k</strong></td><td style="padding: 0.3rem;">El kernel en el espacio</td><td style="padding: 0.3rem;">Al diseñar (o después)</td><td style="padding: 0.3rem;">Inception-v3; Jaderberg et al., 2014</td></tr>
-                    <tr><td style="padding: 0.3rem;"><strong style="color: #50fa7b;">Depthwise separable</strong></td><td style="padding: 0.3rem;">Espacio y canales por separado</td><td style="padding: 0.3rem;">Al diseñar</td><td style="padding: 0.3rem;">MobileNet, EfficientNet</td></tr>
-                    <tr><td style="padding: 0.3rem;"><strong style="color: #8be9fd;">LoRA</strong></td><td style="padding: 0.3rem;">La actualización ΔW del fine-tuning</td><td style="padding: 0.3rem;">Al adaptar un modelo</td><td style="padding: 0.3rem;">LLMs</td></tr>
-                </tbody>
-            </table>
-            <p style="margin-top: 0.8rem; text-align: left;">En el extremo, <code>W ≈ Σ α<sub>i</sub> · B<sub>i</sub></code> con
-                B<sub>i</sub> ∈ {−1, +1}: una combinación de matrices binarias (ABC-Net). Las redes binarias se ven en
-                <strong>cuantización</strong>.</p>
+        <h3>SVD truncada: tamaño y cuentas según k</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;">Una matriz de 96 × 96 (9&nbsp;216 valores) truncada a distintos k. En verde,
+                U<sub>k</sub> Σ<sub>k</sub> (96 × k); en naranja, V<sub>k</sub><sup>T</sup> (k × 96); punteado, el
+                tamaño
+                de W.</p>
+            <div style="text-align: center;">
+                <img src="figures/factorizacion-svd_k.png" style="max-height: 260px; margin: 0.2rem 0;">
+            </div>
+            <p>Se guardan <strong>k · (m + n)</strong> valores. Si W fuera una capa 96 → 96, ejecutarla como dos capas
+                costaría también <strong>k · (m + n)</strong> MACs. El límite es 96 · 96 / 192 = <strong>48</strong>:
+                ahí las dos matrices ocupan lo mismo que W.</p>
         </div>
         <aside class="notes">
-            <p>Dos preguntas ordenan todo: qué dimensión del peso se factoriza y en qué momento.</p>
+            <p>Las dos piezas crecen linealmente con k, mientras que W es fija. Por eso el ahorro es grande con k chico
+                y desaparece en el límite.</p>
+            <p>Con k = 8 se guarda el 17&nbsp;% de los valores. La pregunta es cuánto se pierde: lo responde la energía,
+                en la diapo que sigue.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>¿Cuántos valores singulares hacen falta?</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;">La energía de una matriz es Σσ<sup>2</sup>; truncar a k pierde la energía de los σ
+                descartados. Si los σ caen rápido, con pocos alcanza.</p>
+            <div style="text-align: center;">
+                <img src="figures/factorizacion-svd_energia.png" style="max-height: 280px; margin: 0.2rem 0;">
+            </div>
+            <p>Una foto de 96 × 96 en grises, sin el brillo medio: con k = 8 se queda con el 89&nbsp;% de la energía, y
+                con k =
+                24, con el 98&nbsp;%.</p>
+        </div>
+        <aside class="notes">
+            <p>A la izquierda, los valores singulares de la foto; a la derecha, la fracción de la energía que juntan los
+                k más grandes.</p>
+            <p>¿Por qué sin el brillo medio? Si se hace la SVD de la foto tal cual, el primer σ es casi todo el brillo
+                promedio y con k = 1 ya "junta" el 88&nbsp;% de la energía, aunque la imagen no se reconoce. Restar el
+                promedio cuesta guardar un solo número más y hace que la energía refleje la forma.</p>
+            <p>La foto la vemos en la próxima diapo.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Ejemplo: comprimir una foto con la SVD</h3>
+        <img src="figures/factorizacion-svd_imagen.png" style="max-height: 300px; margin: 0;">
+        <p style="font-size: 0.6em; margin-top: 0.3rem;">La foto del gato de la demo de la clase 1, en grises (96 × 96):
+            el
+            brillo medio más la aproximación de rango k.</p>
+        <aside class="notes">
+            <p>Con rango 2 (57&nbsp;% de la energía) solo hay manchas; con 8 (89&nbsp;%) ya se reconoce el gato; con 24
+                (98&nbsp;%, guardando la mitad de los números) se ve casi igual.</p>
+            <p>Con una capa de la red pasa lo mismo: si los σ caen rápido, con pocos se aproxima bien. La diferencia es
+                que en la red no importa que "se vea bien", sino que la accuracy no caiga: lo vemos en el ejemplo en
+                código.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>script01.py: SVD en el MLP</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;">En <code>examples/factorization/</code>. Entrena el MLP del ejemplo (784 → 64 → 32
+                →
+                16 → 10) sobre Fashion MNIST durante 10 épocas, y después:</p>
             <ul>
-                <li>Después de entrenar: se toma un modelo ya entrenado, se descompone, y casi siempre hace falta un fine-tuning corto para recuperar la accuracy.</li>
-                <li>Al diseñar: la arquitectura ya viene factorizada y se entrena desde cero. No hay una matriz "original" que aproximar.</li>
+                <li style="margin-bottom: 0.3rem;">factoriza cada capa con la SVD truncada a r = 4, 8, 16 y 32, solo si
+                    r
+                    está por debajo de su rango límite;</li>
+                <li style="margin-bottom: 0.3rem;">mide la accuracy sin fine-tuning y con 3 épocas de fine-tuning;</li>
+                <li style="margin-bottom: 0.3rem;">le da al baseline el mismo fine-tuning, para que la comparación sea
+                    pareja;</li>
+                <li>compara las dos formas de ejecutar con r = 16.</li>
             </ul>
-            <p>Tucker-2 y la espacial suelen confundirse: Tucker-2 reduce canales, no toca el tamaño del kernel; la espacial cambia un kernel 3×3 por un 3×1 seguido de un 1×3.</p>
-            <p>Sobre la binaria: con dos matrices de ±1 sin escalares, la suma vale −2, 0 o +2 (no −1 ni +1, como se dijo en la edición pasada). Con escalares α<sub>1</sub> y α<sub>2</sub>, cada peso toma uno de 4 valores ±α<sub>1</sub> ± α<sub>2</sub> (ABC-Net, 2017). Para XNOR y conteo de bits también hay que binarizar las activaciones: está en la sección de cuantización.</p>
-        </aside>
-    </section>
-
-    <section>
-        <h3>Convolución separable en profundidad (depthwise separable)</h3>
-        <div style="font-size: 0.64em; text-align: left;">
-            <p>Reemplaza una conv k×k de C<sub>in</sub> a C<sub>out</sub> canales por dos:</p>
-            <div style="display: flex; gap: 1rem; margin: 0.5rem 0;">
-                <div style="flex: 1; background: rgba(139,233,253,0.1); padding: 0.6rem; border-radius: 0.5rem;">
-                    <p style="margin: 0 0 0.3rem;"><strong style="color: #8be9fd;">Depthwise k×k</strong></p>
-                    <p style="margin: 0;">Una conv por canal (<code>groups = C<sub>in</sub></code>): filtra en el espacio, no
-                        mezcla canales.</p>
-                </div>
-                <div style="flex: 1; background: rgba(80,250,123,0.1); padding: 0.6rem; border-radius: 0.5rem;">
-                    <p style="margin: 0 0 0.3rem;"><strong style="color: #50fa7b;">Pointwise 1×1</strong></p>
-                    <p style="margin: 0;">Mezcla los canales: C<sub>in</sub> → C<sub>out</sub>.</p>
-                </div>
-            </div>
-            <table style="width: 100%; font-size: 0.95em; margin-top: 0.4rem;">
-                <tr><td>Estándar</td><td><code>H · W · C<sub>out</sub> · C<sub>in</sub> · k<sup>2</sup></code> MACs</td></tr>
-                <tr><td>Separable</td><td><code>H · W · C<sub>in</sub> · (k<sup>2</sup> + C<sub>out</sub>)</code> MACs → una fracción
-                    <code>1/C<sub>out</sub> + 1/k<sup>2</sup></code></td></tr>
-            </table>
-            <p style="margin-top: 0.6rem;">Ejemplo: 32 → 64 canales, 3×3: <strong>1/64 + 1/9 ≈ 13 %</strong> de los MACs.
-                El kernel equivalente es <code>W[o, i] = P[o, i] · D[i]</code>: rango 1 por canal de entrada.</p>
-        </div>
-        <aside class="notes">
-            <p>Es el bloque de MobileNet. En una conv estándar, cada filtro de salida combina el espacio y todos los canales a la vez; la separable lo hace en dos pasos.</p>
-            <p>Lo de "rango 1 por canal" quiere decir que, para cada canal de entrada i, todos los filtros de salida usan el mismo patrón espacial D[i], escalado por P[o, i]. Es una restricción fuerte, y por eso se entrena desde cero en lugar de aproximar una conv ya entrenada.</p>
-            <p>Si preguntan por la relación con Tucker-2: la separable equivale a un Tucker-2 con U<sub>in</sub> = identidad, R<sub>out</sub> = C<sub>in</sub> y un núcleo diagonal en los canales. No a uno con R<sub>out</sub> = 1, como decía la versión anterior del script.</p>
-            <p>La primera capa de la red suele quedar estándar: con 1 o 3 canales de entrada no hay casi nada que separar.</p>
-            <p>MobileNet pone BatchNorm y ReLU entre las dos convs. En el ejemplo no, para que el bloque sea exactamente una conv factorizada.</p>
-        </aside>
-    </section>
-
-    <section>
-        <h3>Tucker-2 en una Conv2d</h3>
-        <div style="font-size: 0.68em; text-align: left;">
-            <p style="margin-bottom: 0.6rem;">Extiende la SVD a un kernel 4D: reduce los canales de entrada (C<sub>in</sub> →
-                R<sub>in</sub>) y de salida (R<sub>out</sub> → C<sub>out</sub>) con la SVD de cada "desplegado" del tensor
-                (HOSVD), y deja intacto el tamaño del kernel.</p>
-            <div style="background: rgba(255,255,255,0.08); padding: 0.6rem 1rem; border-radius: 0.5rem; text-align: center; font-size: 1.05em; margin-bottom: 0.8rem;">
-                <code>W<sub>(C<sub>out</sub>×C<sub>in</sub>×k×k)</sub> ≈ G ×₁ U<sub>out</sub> ×₂ U<sub>in</sub></code>
-            </div>
-            <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.8rem; font-size: 0.9em;">
-                <div style="background: rgba(80,250,123,0.15); border: 1px solid #50fa7b; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
-                    <div style="color: #50fa7b; font-weight: bold;">Conv 1×1</div>
-                    <div style="font-size: 0.85em; color: #ccc;">C<sub>in</sub> → R<sub>in</sub></div>
-                    <div style="font-size: 0.75em; color: #aaa;">U<sub>in</sub><sup>T</sup></div>
-                </div>
-                <div style="color: #aaa; font-size: 1.4em;">→</div>
-                <div style="background: rgba(189,147,249,0.15); border: 1px solid #bd93f9; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
-                    <div style="color: #bd93f9; font-weight: bold;">Conv k×k</div>
-                    <div style="font-size: 0.85em; color: #ccc;">R<sub>in</sub> → R<sub>out</sub></div>
-                    <div style="font-size: 0.75em; color: #aaa;">núcleo G</div>
-                </div>
-                <div style="color: #aaa; font-size: 1.4em;">→</div>
-                <div style="background: rgba(255,184,108,0.15); border: 1px solid #ffb86c; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
-                    <div style="color: #ffb86c; font-weight: bold;">Conv 1×1</div>
-                    <div style="font-size: 0.85em; color: #ccc;">R<sub>out</sub> → C<sub>out</sub></div>
-                    <div style="font-size: 0.75em; color: #aaa;">U<sub>out</sub></div>
-                </div>
-                <div style="flex: 1; padding-left: 0.8rem; color: #ccc; font-size: 0.85em;">
-                    <p style="margin: 0 0 0.3rem;">La conv k×k cara pasa a trabajar con R<sub>in</sub> y R<sub>out</sub>
-                        canales.</p>
-                    <p style="margin: 0;">El stride y el padding van en la k×k.</p>
-                </div>
+            <div
+                style="margin-top: 0.8rem; background: rgba(255,255,255,0.05); padding: 0.7rem 1rem; border-radius: 0.5rem;">
+                <p style="margin: 0;"><code>cd examples/factorization &amp;&amp; uv run python script01.py</code></p>
+                <p style="margin: 0.4rem 0 0;">Fundacional: unos 2 minutos en CPU. Semilla fija: en la misma máquina da
+                    siempre los mismos números.</p>
             </div>
         </div>
         <aside class="notes">
-            <p>HOSVD: se "aplana" el tensor de pesos de dos maneras (una fila por canal de salida, o una fila por canal de entrada) y se toma la SVD de cada una. Los primeros vectores singulares son U<sub>out</sub> y U<sub>in</sub>; el núcleo G es lo que queda al proyectar W sobre ellos.</p>
-            <p>Con rango completo (R = C) la descomposición es exacta; el script tiene un test que lo verifica.</p>
-            <p>En el ejemplo, con la mitad de los canales (R = C/2) en conv2 y conv3 la red hace el 43 % de los MACs: la primera conv y la densa final no se tocan.</p>
-            <p>Detalle que estaba mal en la versión anterior del script: el stride tiene que ir en la conv k×k. Si va en la primera 1×1, submuestrea antes de filtrar y ya no equivale a la conv original.</p>
-        </aside>
-    </section>
-
-    <!-- ===================== EJEMPLO EN CÓDIGO ===================== -->
-
-    <section>
-        <h3>El ejemplo y los scripts</h3>
-        <div style="font-size: 0.64em; text-align: left;">
-            <p style="margin-top: 0;">En <code>examples/factorization/</code>, sobre Fashion MNIST:</p>
-            <ul style="list-style-type: none; padding: 0; margin: 0;">
-                <li style="margin-bottom: 0.5rem;"><code>script01.py</code>: SVD en las capas densas de un MLP
-                    (784→64→32→16→10, el mismo de cuantización), con r = 4, 8, 16 y 32. Unos 2 minutos en CPU.</li>
-                <li><code>script02.py</code> <span style="color: #ffb86c;">(avanzado)</span>: una CNN de tres convs en cuatro
-                    versiones: estándar, Tucker-2, depthwise separable y espacial 3×1 + 1×3. Unos 9 minutos en CPU;
-                    está pre-corrido.</li>
-            </ul>
-            <div style="margin-top: 1rem; background: rgba(255,255,255,0.05); padding: 0.7rem 1rem; border-radius: 0.5rem;">
-                <p style="margin: 0;"><code>cd examples/factorization &amp;&amp; uv run python script01.py</code>, y lo mismo con
-                    <code>script02.py</code>.</p>
-                <p style="margin: 0.4rem 0 0;">Comparación pareja: todos los modelos reciben el mismo entrenamiento (10
-                    épocas) y el mismo fine-tuning (3 épocas). Semilla fija: en la misma máquina dan siempre los mismos números.</p>
-            </div>
-        </div>
-        <aside class="notes">
-            <p>Lo de la comparación pareja importa: en la versión anterior, el baseline no recibía las 3 épocas extra de fine-tuning, y por eso algún modelo factorizado "le ganaba". Ahora el baseline hace el mismo fine-tuning ("baseline + FT") y es la referencia justa.</p>
-            <p>Los tiempos son en una CPU de escritorio de 16 hilos. <code>script02</code> entrena cuatro redes, por eso es avanzado.</p>
-            <p>Los tests de las funciones de factorización: <code>uv run --with pytest python -m pytest tests -q</code>.</p>
+            <p>Qué capas se factorizan según r (por los límites del ejercicio): con r = 4, las cuatro; con 8, fc1 a fc3;
+                con 16, fc1 y fc2; con 32, solo fc1.</p>
+            <p>Lo de la comparación pareja importa: en la versión anterior, el baseline no recibía las 3 épocas extra de
+                fine-tuning, y por eso algún modelo factorizado "le ganaba". Ahora el baseline hace el mismo fine-tuning
+                ("baseline + FT") y es la referencia justa.</p>
+            <p>Los tests de las funciones de factorización: <code>uv run --with pytest python -m pytest tests -q</code>.
+            </p>
         </aside>
     </section>
 
     <section>
         <h3>script01.py: el espectro de la primera capa</h3>
         <img src="figures/factorizacion-espectro.png" style="max-height: 400px; margin: 0;">
-        <p style="font-size: 0.6em; margin-top: 0.3rem;">fc1, Linear(784 → 64): con 16 de 64 valores singulares, los pesos
-            entrenados juntan el 83.5 % de la energía; los iniciales, el 34.6 %.</p>
+        <p style="font-size: 0.6em; margin-top: 0.3rem;">fc1, Linear(784 → 64): con 16 de 64 valores singulares, los
+            pesos
+            entrenados juntan el 83.5&nbsp;% de la energía; los iniciales, el 34.6&nbsp;%.</p>
         <aside class="notes">
-            <p>Esta es la respuesta a "¿por qué una matriz entrenada tendría rango bajo?": el entrenamiento concentra la energía en pocas direcciones. La matriz aleatoria del inicio la reparte casi parejo.</p>
-            <p>Pregunta antes de ver el resultado siguiente: si r = 16 conserva el 83.5 % de la energía de fc1, ¿cuánta accuracy esperan perder sin fine-tuning?</p>
+            <p>Esta es la respuesta a "¿por qué una matriz entrenada tendría rango bajo?": el entrenamiento concentra la
+                energía en pocas direcciones. La matriz aleatoria del inicio la reparte casi parejo.</p>
+            <p>Pregunta antes de ver el resultado siguiente: si r = 16 conserva el 83.5&nbsp;% de la energía de fc1,
+                ¿cuánta accuracy esperan perder sin fine-tuning?</p>
         </aside>
     </section>
 
     <section>
         <h3>script01.py: accuracy, MACs y parámetros vs. rango</h3>
         <img src="figures/factorizacion-svd_mlp.png" style="max-height: 360px; margin: 0;">
-        <p style="font-size: 0.6em; margin-top: 0.3rem;">Baseline: 86.1 % (87.4 % con el mismo fine-tuning), 53.0 k parámetros y
-            52.9 k MACs. Con r = 16: 83.9 % sin FT, 86.7 % con FT, y el 30 % de los MACs.</p>
+        <p style="font-size: 0.6em; margin-top: 0.3rem;">Baseline: 86.1&nbsp;% (87.4&nbsp;% con el mismo fine-tuning),
+            53.0 k parámetros y
+            52.9 k MACs. Con r = 16: 83.9&nbsp;% sin FT, 86.7&nbsp;% con FT, y el 30&nbsp;% de los MACs.</p>
         <aside class="notes">
             <p>Qué mirar:</p>
             <ul>
-                <li>Sin fine-tuning, r = 16 pierde poco más de 2 puntos; r = 4 se cae al 22 %.</li>
-                <li>Con 3 épocas de fine-tuning se recupera casi todo: r = 16 queda a menos de 1 punto del baseline con el mismo FT y hace el 30 % de los MACs.</li>
+                <li>Sin fine-tuning, r = 16 pierde poco más de 2 puntos; r = 4 se cae al 22&nbsp;%.</li>
+                <li>Con 3 épocas de fine-tuning se recupera casi todo: r = 16 queda a menos de 1 punto del baseline con
+                    el mismo FT y hace el 30&nbsp;% de los MACs.</li>
                 <li>Los MACs bajan igual que los parámetros: en una capa densa, cada peso es un MAC.</li>
             </ul>
             <p>Ninguna versión factorizada supera al baseline cuando la comparación es pareja.</p>
@@ -287,8 +392,8 @@
     <section>
         <h3>script01.py: dos capas vs. reconstruir</h3>
         <div style="font-size: 0.7em;">
-            <p style="text-align: left;">El mismo modelo con r = 16 (misma función, misma accuracy), ejecutado de las dos
-                formas:</p>
+            <p style="text-align: left;">El MLP sin factorizar, y el mismo modelo con r = 16 (misma función, misma
+                accuracy) ejecutado de las dos formas:</p>
             <table style="width: 90%; margin: 0.6rem auto; border-collapse: collapse;">
                 <thead>
                     <tr style="border-bottom: 2px solid #44475a;">
@@ -299,28 +404,590 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <tr><td style="padding: 0.3rem; color: #50fa7b;">Dos capas</td><td style="text-align: right; padding: 0.3rem;">62.1 KB</td><td style="text-align: right; padding: 0.3rem;">62.1 KB</td><td style="text-align: right; padding: 0.3rem;">15 776</td></tr>
-                    <tr><td style="padding: 0.3rem; color: #ff5555;">Reconstruir W</td><td style="text-align: right; padding: 0.3rem;">62.1 KB</td><td style="text-align: right; padding: 0.3rem;">207.1 KB</td><td style="text-align: right; padding: 0.3rem;">52 896</td></tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><span style="color: #8be9fd;">Sin factorizar</span></td>
+                        <td style="text-align: right; padding: 0.3rem;">207.1 KB</td>
+                        <td style="text-align: right; padding: 0.3rem;">207.1 KB</td>
+                        <td style="text-align: right; padding: 0.3rem;">52&nbsp;896</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><span style="color: #ff5555;">Reconstruir W</span></td>
+                        <td style="text-align: right; padding: 0.3rem;">62.1 KB</td>
+                        <td style="text-align: right; padding: 0.3rem;">207.1 KB</td>
+                        <td style="text-align: right; padding: 0.3rem;">52&nbsp;896</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><span style="color: #50fa7b;">Dos capas</span></td>
+                        <td style="text-align: right; padding: 0.3rem;">62.1 KB</td>
+                        <td style="text-align: right; padding: 0.3rem;">62.1 KB</td>
+                        <td style="text-align: right; padding: 0.3rem;">15&nbsp;776</td>
+                    </tr>
                 </tbody>
             </table>
-            <p style="text-align: left; margin-top: 0.6rem;">Reconstruir solo ahorra almacenamiento: la RAM y los MACs son los
+            <p style="text-align: left; margin-top: 0.6rem;">Reconstruir solo ahorra almacenamiento: la RAM y los MACs
+                son los
                 del modelo original. En FP32; en int8 los KB se dividen por 4.</p>
         </div>
         <aside class="notes">
-            <p>Es la tabla que aclara el error de la edición pasada: los MACs del modelo factorizado bajan de 52.9 k a 15.8 k si se ejecuta como dos capas.</p>
-            <p>"Pesos en RAM" supone que los pesos se copian a RAM para ejecutar. En un micro también se pueden leer directo de la flash (más lento); con reconstruir no hay opción: la matriz entera tiene que estar en RAM.</p>
+            <p>Es la tabla que aclara el error de la edición pasada: los MACs del modelo factorizado bajan de 52.9 k a
+                15.8 k si se ejecuta como dos capas.</p>
+            <p>Comparado con el MLP sin factorizar: reconstruir guarda un 30&nbsp;% de los pesos, pero a la hora de
+                ejecutar ocupa la misma RAM y hace los mismos MACs; dos capas baja todo al 30&nbsp;%. La accuracy de las
+                dos formas es la misma (86.7&nbsp;%); el MLP sin factorizar, con el mismo fine-tuning, da 87.4&nbsp;%.
+            </p>
+            <p>"Pesos en RAM" supone que los pesos se copian a RAM para ejecutar. En un micro también se pueden leer
+                directo de la flash (más lento); con reconstruir no hay opción: la matriz entera tiene que estar en RAM.
+            </p>
+        </aside>
+    </section>
+
+    <!-- ===================== CONVOLUCIONES ===================== -->
+
+    <section>
+        <h3>De matrices a convoluciones</h3>
+        <div style="font-size: 0.64em;">
+            <div style="display: flex; gap: 1.2rem; align-items: center; text-align: left;">
+                <div style="flex: 0 0 40%;">
+                    <img src="figures/factorizacion-kernel4d.png" style="max-height: 290px; margin: 0;">
+                </div>
+                <div style="flex: 1;">
+                    <p style="margin-top: 0;">El kernel de una conv es un tensor de 4 dimensiones: C<sub>out</sub>
+                        filtros de
+                        C<sub>in</sub> canales de k × k.</p>
+                    <p>Se puede factorizar en distintas dimensiones:</p>
+                    <ul>
+                        <li style="margin-bottom: 0.3rem;">todas, con un núcleo chico y una matriz por dimensión:
+                            <strong>Tucker</strong>; solo los canales: <strong>Tucker-2</strong>;
+                        </li>
+                        <li style="margin-bottom: 0.3rem;">todas, como suma de términos de rango 1: <strong>CP</strong>;
+                        </li>
+                        <li style="margin-bottom: 0.3rem;">el espacio y los canales por separado: <strong>depthwise
+                                separable</strong>;</li>
+                        <li>el espacio: <strong>k&nbsp;×&nbsp;1 + 1&nbsp;×&nbsp;k</strong>.</li>
+                    </ul>
+                </div>
+            </div>
+            <p style="margin: 0.8rem 0 0; text-align: center;">Para compararlas, una conv de 32 a 64 canales, 3 × 3,
+                sobre un mapa de 7 × 7
+                (la conv3 del ejemplo que viene):</p>
+            <table
+                style="width: 60%; margin: 0.4rem auto 0.2rem; border-collapse: collapse; font-size: 0.9em; table-layout: fixed;">
+                <colgroup>
+                    <col style="width: 18%;">
+                    <col style="width: 57%;">
+                    <col style="width: 25%;">
+                </colgroup>
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="padding: 0.2rem 0.5rem;"></th>
+                        <th style="text-align: left; padding: 0.2rem 0.5rem;">Fórmula</th>
+                        <th style="text-align: right; padding: 0.2rem 0.5rem;">Valor</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 0.2rem 0.5rem; white-space: nowrap;">MACs</td>
+                        <td style="padding: 0.2rem 0.5rem;">
+                            <code>H·W·C<sub>out</sub>·C<sub>in</sub>·k<sup>2</sup></code></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;">903&nbsp;168</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.2rem 0.5rem; white-space: nowrap;">Pesos</td>
+                        <td style="padding: 0.2rem 0.5rem;"><code>C<sub>out</sub>·C<sub>in</sub>·k<sup>2</sup></code>
+                        </td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;">18&nbsp;432</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <aside class="notes">
+            <p>En una capa densa había una sola matriz; en una conv hay cuatro dimensiones, y cada técnica elige cuáles
+                factorizar.</p>
+            <p>La forma más directa: ver el kernel como una matriz C<sub>out</sub> × (C<sub>in</sub> · k<sup>2</sup>) y
+                aplicarle la SVD (es una de las variantes que exploraron <a href="https://arxiv.org/abs/1404.0736"
+                    target="_blank" rel="noopener">Denton et al., 2014</a>). Tucker-2 refina esa idea.</p>
+            <p>En las convs, a diferencia de las densas, cada peso se usa en todas las posiciones de la imagen: los MACs
+                son los pesos multiplicados por H · W. Por eso, a igual resolución, reducir pesos reduce MACs en la
+                misma proporción: en la conv de ejemplo, MACs = pesos · 49.</p>
         </aside>
     </section>
 
     <section>
-        <h3>script02.py: convoluciones factorizadas</h3>
-        <img src="figures/factorizacion-convs.png" style="max-height: 380px; margin: 0;">
-        <p style="font-size: 0.6em; margin-top: 0.3rem;">CNN: conv(1→16) → conv(16→32) → conv(32→64) → densa(576→10), 29.1 k
-            parámetros y 1.92 M MACs. Se factorizan conv2 y conv3.</p>
+        <h3>Tucker: una SVD para cada dimensión</h3>
+        <div style="font-size: 0.6em; text-align: left;">
+            <p style="margin-top: 0;">La SVD factoriza las dos dimensiones de una matriz. <a
+                    href="https://doi.org/10.1007/BF02289464" target="_blank" rel="noopener">Tucker</a> hace lo mismo
+                con un tensor
+                de cualquier cantidad de dimensiones: un <strong>núcleo G</strong> chico y una matriz por dimensión (en
+                el
+                dibujo, con 3):</p>
+            <div style="text-align: center;">
+                <img src="figures/factorizacion-tucker.png" style="max-height: 210px; margin: 0.2rem 0;">
+            </div>
+            <table style="width: 75%; margin: 0.3rem auto; border-collapse: collapse; font-size: 0.88em;">
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="padding: 0.2rem 0.4rem;"></th>
+                        <th style="text-align: left; padding: 0.2rem 0.4rem;">Valores guardados</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 0.2rem 0.4rem;">Tensor de I × J × K</td>
+                        <td style="padding: 0.2rem 0.4rem;"><code>I·J·K</code></td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.2rem 0.4rem;"><strong style="color: #ff79c6;">Tucker</strong></td>
+                        <td style="padding: 0.2rem 0.4rem;">
+                            <code>R<sub>1</sub>·R<sub>2</sub>·R<sub>3</sub> + I·R<sub>1</sub> + J·R<sub>2</sub> + K·R<sub>3</sub></code>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <ul style="margin-top: 0.3rem;">
+                <li style="margin-bottom: 0.3rem;">Cada U<sup>(n)</sup> son los R<sub>n</sub> primeros vectores
+                    singulares del
+                    tensor "desplegado" en esa dimensión (<a href="https://doi.org/10.1137/S0895479896305696"
+                        target="_blank" rel="noopener">HOSVD</a>); G es lo que queda al proyectar W sobre ellos.</li>
+                <li>Para el kernel de una conv: <code>W ≈ G ×₁ U<sub>out</sub> ×₂ U<sub>in</sub> ×₃ U<sub>h</sub> ×₄
+                    U<sub>w</sub></code>. Pero las dimensiones espaciales son muy chicas (k = 3): reducirlas pierde
+                    mucha
+                    información y ya no se ejecuta como convs comunes. Por eso se comprimen solo los canales: eso es
+                    <strong>Tucker-2</strong>.
+                </li>
+            </ul>
+        </div>
         <aside class="notes">
-            <p>Antes de mostrar: ¿cuál esperan que pierda más accuracy, la depthwise o Tucker-2 con el 25 % de los canales? Hacen casi los mismos MACs.</p>
-            <p>Las convs tienen el 80 % de los parámetros y casi todos los MACs: a propósito, para que factorizarlas importe.</p>
-            <p>Ojo con la escala vertical: va de 88.75 % a 90.75 %. Todas las versiones quedan a menos de 2 puntos del baseline con FT.</p>
+            <p>"Desplegar" el tensor en una dimensión es reordenarlo como una matriz con una fila por cada índice de esa
+                dimensión. Por ejemplo, el kernel desplegado en los canales de salida es una matriz C<sub>out</sub> ×
+                (C<sub>in</sub> · k · k). A esa matriz se le toma la SVD y se conservan los R primeros vectores.</p>
+            <p>×ₙ quiere decir "multiplicar a lo largo de la dimensión n": cada U<sup>(n)</sup> expande la dimensión n
+                del núcleo de R<sub>n</sub> a su tamaño original.</p>
+            <p>Con dos dimensiones, Tucker es casi la SVD: U<sup>(1)</sup> = U, U<sup>(2)</sup> = V y G hace de Σ,
+                aunque en general G no es diagonal.</p>
+            <p>HOSVD (De Lathauwer et al., 2000) no da la mejor aproximación posible, como sí pasa con la SVD de una
+                matriz, pero es simple y anda bien como punto de partida del fine-tuning.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Tucker-2: comprimir los canales adentro de la conv</h3>
+        <div style="font-size: 0.6em; text-align: left;">
+            <p style="margin-top: 0;">Tucker en dos de las cuatro dimensiones (<a
+                    href="https://arxiv.org/abs/1511.06530" target="_blank" rel="noopener">Kim et al., 2016</a>), <code>W ≈ G ×₁ U<sub>out</sub> ×₂
+                U<sub>in</sub></code>: comprime los canales de entrada y de salida, y deja intacto el kernel k × k. Se
+                ejecuta como tres convs:</p>
+            <div
+                style="display: flex; justify-content: center; align-items: center; gap: 0.5rem; margin: 0.5rem 0; font-size: 0.9em;">
+                <div
+                    style="background: rgba(80,250,123,0.15); border: 1px solid #50fa7b; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
+                    <div style="color: #50fa7b; font-weight: bold;">Conv 1×1</div>
+                    <div style="font-size: 0.85em; color: #ccc;">C<sub>in</sub> → R<sub>in</sub></div>
+                    <div style="font-size: 0.75em; color: #aaa;">U<sub>in</sub><sup>T</sup></div>
+                </div>
+                <div style="color: #aaa; font-size: 1.4em;">→</div>
+                <div
+                    style="background: rgba(189,147,249,0.15); border: 1px solid #bd93f9; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
+                    <div style="color: #bd93f9; font-weight: bold;">Conv k×k</div>
+                    <div style="font-size: 0.85em; color: #ccc;">R<sub>in</sub> → R<sub>out</sub></div>
+                    <div style="font-size: 0.75em; color: #aaa;">núcleo G; stride y padding</div>
+                </div>
+                <div style="color: #aaa; font-size: 1.4em;">→</div>
+                <div
+                    style="background: rgba(255,184,108,0.15); border: 1px solid #ffb86c; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
+                    <div style="color: #ffb86c; font-weight: bold;">Conv 1×1</div>
+                    <div style="font-size: 0.85em; color: #ccc;">R<sub>out</sub> → C<sub>out</sub></div>
+                    <div style="font-size: 0.75em; color: #aaa;">U<sub>out</sub></div>
+                </div>
+            </div>
+            <table
+                style="width: 95%; margin: 0.4rem auto 0.2rem; border-collapse: collapse; font-size: 0.9em; table-layout: fixed;">
+                <colgroup>
+                    <col style="width: 12%;">
+                    <col style="width: 50%;">
+                    <col style="width: 15%;">
+                    <col style="width: 23%;">
+                </colgroup>
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="padding: 0.2rem 0.5rem;"></th>
+                        <th style="text-align: left; padding: 0.2rem 0.5rem;">Fórmula</th>
+                        <th style="text-align: right; padding: 0.2rem 0.5rem;">Valor</th>
+                        <th style="text-align: right; padding: 0.2rem 0.5rem; white-space: nowrap;">% del estándar</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 0.2rem 0.5rem; white-space: nowrap;">MACs</td>
+                        <td style="padding: 0.2rem 0.5rem;">
+                            <code>H·W·(C<sub>in</sub>·R<sub>in</sub> + R<sub>in</sub>·R<sub>out</sub>·k<sup>2</sup> + R<sub>out</sub>·C<sub>out</sub>)</code>
+                        </td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #ffb86c;">351&nbsp;232</strong></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #ffb86c;">39&nbsp;%</strong></td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.2rem 0.5rem; white-space: nowrap;">Pesos</td>
+                        <td style="padding: 0.2rem 0.5rem;">
+                            <code>C<sub>in</sub>·R<sub>in</sub> + R<sub>in</sub>·R<sub>out</sub>·k<sup>2</sup> + R<sub>out</sub>·C<sub>out</sub></code>
+                        </td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #ffb86c;">7&nbsp;168</strong></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #ffb86c;">39&nbsp;%</strong></td>
+                    </tr>
+                </tbody>
+            </table>
+            <p style="margin: 0; font-size: 0.85em; color: #ccc;">Conv de ejemplo: 32 → 64 canales, 3 × 3, sobre un mapa
+                de 7 × 7, con la mitad de los canales (R<sub>in</sub> = 16, R<sub>out</sub> = 32).</p>
+            <p style="margin: 0.5rem 0 0; color: #ffb86c;">Por fuera sigue siendo una conv de C<sub>in</sub> a
+                C<sub>out</sub>:
+                las capas vecinas no cambian (a diferencia del pruning estructurado).</p>
+        </div>
+        <aside class="notes">
+            <p>Es lo mismo de la diapo anterior, pero solo con U<sub>out</sub> y U<sub>in</sub>: se despliega el tensor
+                con una fila por canal de salida y con una fila por canal de entrada, y se toma la SVD de cada uno.</p>
+            <p>Pregunta típica: si recorta canales, ¿no hay que tocar las capas de antes y de después? No: la primera
+                1×1 comprime de C<sub>in</sub> a R<sub>in</sub> y la última vuelve a expandir de R<sub>out</sub> a
+                C<sub>out</sub>, así que la capa anterior sigue entregando C<sub>in</sub> canales y la siguiente sigue
+                recibiendo C<sub>out</sub>. En pruning estructurado, en cambio, sacar filtros deja menos canales de
+                salida y obliga a sacar los canales de entrada correspondientes de la capa siguiente (y del BatchNorm y
+                de los atajos residuales). En <code>script02.py</code> se ve: solo se reemplazan conv2 y conv3; conv1 y
+                la densa no cambian.</p>
+            <p>Lo único nuevo hacia afuera son los tensores intermedios de R<sub>in</sub> y R<sub>out</sub> canales: no
+                cambian la forma de la capa, pero sí la RAM de activaciones (lo vemos en "lo que no se ve en los
+                parámetros y MACs").</p>
+            <p>Se aplica a un modelo ya entrenado y después se hace un fine-tuning corto. Con rango completo (R = C) la
+                descomposición es exacta; el script tiene un test que lo verifica.</p>
+            <p>La cuenta del ejemplo: 32·16 + 16·32·9 + 32·64 = 512 + 4&nbsp;608 + 2&nbsp;048 = 7&nbsp;168 pesos; por 49
+                posiciones, 351&nbsp;232 MACs (contra 903&nbsp;168).</p>
+            <p>Detalle que estaba mal en la versión anterior del script: el stride tiene que ir en la conv k×k. Si va en
+                la primera 1×1, submuestrea antes de filtrar y ya no equivale a la conv original.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>CP (canonical polyadic): todas las dimensiones a la vez</h3>
+        <div style="font-size: 0.6em; text-align: left;">
+            <p style="margin-top: 0;">CP viene de <em>canonical polyadic</em> (descomposición canónica poliádica;
+                también
+                CANDECOMP/PARAFAC): una suma de R términos de rango 1, con un vector por dimensión (<a
+                    href="https://arxiv.org/abs/1412.6553" target="_blank" rel="noopener">Lebedev et al., 2015</a>). Es
+                un Tucker con
+                núcleo diagonal:</p>
+            <div
+                style="background: rgba(255,255,255,0.08); padding: 0.4rem 1rem; border-radius: 0.5rem; text-align: center; margin: 0.3rem 0;">
+                <code>W[o, i, h, w] ≈ Σ<sub>r=1..R</sub> a<sub>r</sub>[o] · b<sub>r</sub>[i] · c<sub>r</sub>[h] ·
+                    d<sub>r</sub>[w]</code>
+            </div>
+            <div
+                style="display: flex; justify-content: center; align-items: center; gap: 0.5rem; margin: 0.5rem 0; font-size: 0.9em;">
+                <div
+                    style="background: rgba(80,250,123,0.15); border: 1px solid #50fa7b; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
+                    <div style="color: #50fa7b; font-weight: bold;">Conv 1×1</div>
+                    <div style="font-size: 0.85em; color: #ccc;">C<sub>in</sub> → R</div>
+                </div>
+                <div style="color: #aaa; font-size: 1.4em;">→</div>
+                <div
+                    style="background: rgba(139,233,253,0.15); border: 1px solid #8be9fd; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
+                    <div style="color: #8be9fd; font-weight: bold;">Conv k×1</div>
+                    <div style="font-size: 0.85em; color: #ccc;">R, por canal</div>
+                </div>
+                <div style="color: #aaa; font-size: 1.4em;">→</div>
+                <div
+                    style="background: rgba(139,233,253,0.15); border: 1px solid #8be9fd; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
+                    <div style="color: #8be9fd; font-weight: bold;">Conv 1×k</div>
+                    <div style="font-size: 0.85em; color: #ccc;">R, por canal</div>
+                </div>
+                <div style="color: #aaa; font-size: 1.4em;">→</div>
+                <div
+                    style="background: rgba(255,184,108,0.15); border: 1px solid #ffb86c; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
+                    <div style="color: #ffb86c; font-weight: bold;">Conv 1×1</div>
+                    <div style="font-size: 0.85em; color: #ccc;">R → C<sub>out</sub></div>
+                </div>
+            </div>
+            <table
+                style="width: 95%; margin: 0.4rem auto 0.2rem; border-collapse: collapse; font-size: 0.9em; table-layout: fixed;">
+                <colgroup>
+                    <col style="width: 12%;">
+                    <col style="width: 50%;">
+                    <col style="width: 15%;">
+                    <col style="width: 23%;">
+                </colgroup>
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="padding: 0.2rem 0.5rem;"></th>
+                        <th style="text-align: left; padding: 0.2rem 0.5rem;">Fórmula</th>
+                        <th style="text-align: right; padding: 0.2rem 0.5rem;">Valor</th>
+                        <th style="text-align: right; padding: 0.2rem 0.5rem; white-space: nowrap;">% del estándar</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 0.2rem 0.5rem; white-space: nowrap;">MACs</td>
+                        <td style="padding: 0.2rem 0.5rem;"><code>H·W·R·(C<sub>in</sub> + 2k + C<sub>out</sub>)</code>
+                        </td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #ffb86c;">79&nbsp;968</strong></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #ffb86c;">9&nbsp;%</strong></td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.2rem 0.5rem; white-space: nowrap;">Pesos</td>
+                        <td style="padding: 0.2rem 0.5rem;"><code>R·(C<sub>in</sub> + 2k + C<sub>out</sub>)</code></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #ffb86c;">1&nbsp;632</strong></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #ffb86c;">9&nbsp;%</strong></td>
+                    </tr>
+                </tbody>
+            </table>
+            <p style="margin: 0; font-size: 0.85em; color: #ccc;">Conv de ejemplo: 32 → 64 canales, 3 × 3, sobre un mapa
+                de 7 × 7, con R = 16.</p>
+            <ul style="margin-top: 0.4rem;">
+                <li style="margin-bottom: 0.2rem;">Con pocos términos comprime mucho, pero es más difícil de calcular
+                    (se ajusta
+                    de forma iterativa, sin una fórmula cerrada como la SVD) y necesita fine-tuning.</li>
+                <li>Por dentro es una 1×1 seguida de una depthwise separable con kernels de rango 1: junta las dos
+                    técnicas
+                    que siguen.</li>
+            </ul>
+        </div>
+        <aside class="notes">
+            <p>Cada término de la suma es un "producto exterior" de cuatro vectores: uno por canal de salida, uno por
+                canal de entrada, uno vertical y uno horizontal. Cada uno se ejecuta como una de las cuatro convs del
+                dibujo.</p>
+            <p>Lo de adentro: las convs "por canal" del medio son una depthwise y la última 1×1 es la pointwise, así que
+                desde la segunda conv es una depthwise separable; y su kernel por canal está separado en k&nbsp;×&nbsp;1
+                + 1&nbsp;×&nbsp;k (rango 1). Lo extra es la primera 1×1.</p>
+            <p>El nombre: la forma "poliádica" (suma de productos de vectores) es de Hitchcock (1927); se redescubrió en
+                psicometría en 1970 como CANDECOMP (Carroll y Chang) y PARAFAC (Harshman). CP junta las dos siglas, o se
+                lee como "canonical polyadic".</p>
+            <p>"Tucker con núcleo diagonal": en Tucker, el núcleo G mezcla todas las combinaciones de componentes; en
+                CP, el término r de una dimensión solo se combina con el término r de las otras.</p>
+            <p>Visto desde Tucker-2: CP es un Tucker-2 con R<sub>in</sub> = R<sub>out</sub> = R y un núcleo diagonal en
+                los canales (no mezcla canales) y de rango 1 en el espacio. Por eso, donde Tucker-2 tiene una conv k×k
+                completa de R<sub>in</sub> a R<sub>out</sub>, CP tiene dos convs por canal (k×1 y 1×k). Es el núcleo más
+                restringido posible, y por eso comprime más: 9&nbsp;% contra 39&nbsp;% en la conv de ejemplo.</p>
+            <p>Lebedev et al. (2015) lo aplicaron a capas de redes entrenadas, con fine-tuning. No está en el ejemplo en
+                código.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Convolución separable en profundidad (depthwise separable)</h3>
+        <div style="font-size: 0.6em; text-align: left;">
+            <p style="margin-top: 0;">El bloque de <a href="https://arxiv.org/abs/1704.04861" target="_blank"
+                    rel="noopener">MobileNet</a> reemplaza una conv k×k de C<sub>in</sub> a C<sub>out</sub> canales por
+                dos: una conv por
+                canal (<code>groups = C<sub>in</sub></code>), que filtra en el espacio sin mezclar canales, y una 1×1
+                que
+                mezcla los canales.</p>
+            <div
+                style="display: flex; justify-content: center; align-items: center; gap: 0.5rem; margin: 0.5rem 0; font-size: 0.9em;">
+                <div
+                    style="background: rgba(139,233,253,0.15); border: 1px solid #8be9fd; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
+                    <div style="color: #8be9fd; font-weight: bold;">Depthwise k×k</div>
+                    <div style="font-size: 0.85em; color: #ccc;">C<sub>in</sub> → C<sub>in</sub>, por canal</div>
+                </div>
+                <div style="color: #aaa; font-size: 1.4em;">→</div>
+                <div
+                    style="background: rgba(80,250,123,0.15); border: 1px solid #50fa7b; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
+                    <div style="color: #50fa7b; font-weight: bold;">Pointwise 1×1</div>
+                    <div style="font-size: 0.85em; color: #ccc;">C<sub>in</sub> → C<sub>out</sub></div>
+                </div>
+            </div>
+            <table
+                style="width: 95%; margin: 0.4rem auto 0.2rem; border-collapse: collapse; font-size: 0.9em; table-layout: fixed;">
+                <colgroup>
+                    <col style="width: 12%;">
+                    <col style="width: 50%;">
+                    <col style="width: 15%;">
+                    <col style="width: 23%;">
+                </colgroup>
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="padding: 0.2rem 0.5rem;"></th>
+                        <th style="text-align: left; padding: 0.2rem 0.5rem;">Fórmula</th>
+                        <th style="text-align: right; padding: 0.2rem 0.5rem;">Valor</th>
+                        <th style="text-align: right; padding: 0.2rem 0.5rem; white-space: nowrap;">% del estándar</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 0.2rem 0.5rem; white-space: nowrap;">MACs</td>
+                        <td style="padding: 0.2rem 0.5rem;">
+                            <code>H·W·C<sub>in</sub>·(k<sup>2</sup> + C<sub>out</sub>)</code></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #50fa7b;">114&nbsp;464</strong></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #50fa7b;">13&nbsp;%</strong></td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.2rem 0.5rem; white-space: nowrap;">Pesos</td>
+                        <td style="padding: 0.2rem 0.5rem;">
+                            <code>C<sub>in</sub>·(k<sup>2</sup> + C<sub>out</sub>)</code></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #50fa7b;">2&nbsp;336</strong></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #50fa7b;">13&nbsp;%</strong></td>
+                    </tr>
+                </tbody>
+            </table>
+            <p style="margin: 0; font-size: 0.85em; color: #ccc;">Conv de ejemplo: 32 → 64 canales, 3 × 3, sobre un mapa
+                de 7 × 7.</p>
+            <p style="margin-top: 0.5rem;">Una fracción <code>1/C<sub>out</sub> + 1/k<sup>2</sup></code> del estándar.
+                El kernel
+                equivalente es <code>W[o, i] = P[o, i] · D[i]</code>: rango 1 por canal de entrada.</p>
+        </div>
+        <aside class="notes">
+            <p>Es el bloque de MobileNet. En una conv estándar, cada filtro de salida combina el espacio y todos los
+                canales a la vez; la separable lo hace en dos pasos.</p>
+            <p>Lo de "rango 1 por canal" quiere decir que, para cada canal de entrada i, todos los filtros de salida
+                usan el mismo patrón espacial D[i], escalado por P[o, i]. Es una restricción fuerte, y por eso se
+                entrena desde cero (al diseñar la red) en lugar de aproximar una conv ya entrenada.</p>
+            <p>Relación con CP: si cada kernel por canal es de rango 1, la depthwise separable es un CP con R =
+                C<sub>in</sub> y sin la primera 1×1. La diferencia es el momento: CP aproxima una conv ya entrenada; la
+                depthwise se elige al diseñar y se entrena así desde cero.</p>
+            <p>Si preguntan por la relación con Tucker-2: la separable equivale a un Tucker-2 con U<sub>in</sub> =
+                identidad, R<sub>out</sub> = C<sub>in</sub> y un núcleo diagonal en los canales. No a uno con
+                R<sub>out</sub> = 1, como decía la versión anterior del script.</p>
+            <p>La primera capa de la red suele quedar estándar: con 1 o 3 canales de entrada no hay casi nada que
+                separar.</p>
+            <p>MobileNet pone BatchNorm y ReLU entre las dos convs. En el ejemplo no, para que el bloque sea exactamente
+                una conv factorizada.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Espacial: k&nbsp;×&nbsp;1 + 1&nbsp;×&nbsp;k</h3>
+        <div style="font-size: 0.6em; text-align: left;">
+            <p style="margin-top: 0;">Un kernel k × k es una matriz k × k. Si tiene <strong>rango 1</strong>, es una
+                columna
+                por una fila, y filtrar con la k&nbsp;×&nbsp;1 y después con la 1&nbsp;×&nbsp;k da lo mismo:</p>
+            <div style="text-align: center;">
+                <img src="figures/factorizacion-espacial.png" style="max-height: 150px; margin: 0.1rem 0;">
+            </div>
+            <p style="margin: 0.2rem 0;">Con canales (<a href="https://arxiv.org/abs/1512.00567" target="_blank"
+                    rel="noopener">Inception-v3</a>, y el ejemplo):</p>
+            <div
+                style="display: flex; justify-content: center; align-items: center; gap: 0.5rem; margin: 0.5rem 0; font-size: 0.9em;">
+                <div
+                    style="background: rgba(139,233,253,0.15); border: 1px solid #8be9fd; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
+                    <div style="color: #8be9fd; font-weight: bold;">Conv k×1</div>
+                    <div style="font-size: 0.85em; color: #ccc;">C<sub>in</sub> → C<sub>in</sub></div>
+                </div>
+                <div style="color: #aaa; font-size: 1.4em;">→</div>
+                <div
+                    style="background: rgba(80,250,123,0.15); border: 1px solid #50fa7b; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 5.5rem;">
+                    <div style="color: #50fa7b; font-weight: bold;">Conv 1×k</div>
+                    <div style="font-size: 0.85em; color: #ccc;">C<sub>in</sub> → C<sub>out</sub></div>
+                </div>
+            </div>
+            <table
+                style="width: 95%; margin: 0.4rem auto 0.2rem; border-collapse: collapse; font-size: 0.9em; table-layout: fixed;">
+                <colgroup>
+                    <col style="width: 12%;">
+                    <col style="width: 50%;">
+                    <col style="width: 15%;">
+                    <col style="width: 23%;">
+                </colgroup>
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="padding: 0.2rem 0.5rem;"></th>
+                        <th style="text-align: left; padding: 0.2rem 0.5rem;">Fórmula</th>
+                        <th style="text-align: right; padding: 0.2rem 0.5rem;">Valor</th>
+                        <th style="text-align: right; padding: 0.2rem 0.5rem; white-space: nowrap;">% del estándar</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 0.2rem 0.5rem; white-space: nowrap;">MACs</td>
+                        <td style="padding: 0.2rem 0.5rem;">
+                            <code>H·W·C<sub>in</sub>·k·(C<sub>in</sub> + C<sub>out</sub>)</code></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #50fa7b;">451&nbsp;584</strong></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #50fa7b;">50&nbsp;%</strong></td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.2rem 0.5rem; white-space: nowrap;">Pesos</td>
+                        <td style="padding: 0.2rem 0.5rem;">
+                            <code>C<sub>in</sub>·k·(C<sub>in</sub> + C<sub>out</sub>)</code></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #50fa7b;">9&nbsp;216</strong></td>
+                        <td style="text-align: right; padding: 0.2rem 0.5rem;"><strong
+                                style="color: #50fa7b;">50&nbsp;%</strong></td>
+                    </tr>
+                </tbody>
+            </table>
+            <p style="margin: 0; font-size: 0.85em; color: #ccc;">Conv de ejemplo: 32 → 64 canales, 3 × 3, sobre un mapa
+                de 7 × 7.</p>
+            <p style="margin-top: 0.4rem;">Una fracción
+                <code>(C<sub>in</sub> + C<sub>out</sub>) / (C<sub>out</sub> · k)</code> del
+                estándar. Es rango bajo aplicado al kernel en el espacio: con rango r, se suman r pares (<a
+                    href="https://arxiv.org/abs/1405.3866" target="_blank" rel="noopener">Jaderberg et al., 2014</a>).
+            </p>
+        </div>
+        <aside class="notes">
+            <p>El ejemplo es el filtro de Sobel (detecta bordes verticales): suaviza en vertical con [1 2 1] y deriva en
+                horizontal con [1 0 −1]. Los de CESE lo conocen de procesamiento de imágenes; el filtro gaussiano
+                también es separable.</p>
+            <p>Un kernel aprendido no tiene por qué ser de rango 1. Por eso, o se aproxima con rango r (Jaderberg et
+                al., 2014, sobre una red entrenada) o se diseña la red así desde el principio (Inception-v3).</p>
+            <p>Con canales, el ahorro depende de cuántos canales tiene la conv intermedia. En el ejemplo, la
+                k&nbsp;×&nbsp;1 mantiene C<sub>in</sub> canales: con 32 → 64 y k = 3, la mitad de los MACs. Con un solo
+                canal sería 6 contra 9 por píxel.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>script02.py: convoluciones sobre la misma CNN</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;">Una CNN para Fashion MNIST: conv(1→16) → conv(16→32) → conv(32→64) →
+                densa(576→10),
+                todas 3 × 3. Tiene 29.1 k parámetros y 1.92 M MACs, y las convs tienen el 80&nbsp;% de los parámetros.
+                Se
+                factorizan conv2 y conv3 de cuatro maneras:</p>
+            <ul>
+                <li style="margin-bottom: 0.3rem;"><strong>Estándar</strong>: el baseline.</li>
+                <li style="margin-bottom: 0.3rem;"><strong style="color: #ffb86c;">Tucker-2</strong> con el 25, 50 y
+                    75&nbsp;% de
+                    los canales: sobre el baseline entrenado, con 3 épocas de fine-tuning.</li>
+                <li style="margin-bottom: 0.3rem;"><strong style="color: #50fa7b;">Depthwise separable</strong>: al
+                    diseñar,
+                    entrenada desde cero.</li>
+                <li><strong style="color: #50fa7b;">Espacial 3 × 1 + 1 × 3</strong>: al diseñar, entrenada desde cero.
+                </li>
+            </ul>
+            <div
+                style="margin-top: 0.8rem; background: rgba(255,255,255,0.05); padding: 0.7rem 1rem; border-radius: 0.5rem;">
+                <p style="margin: 0;"><code>cd examples/factorization &amp;&amp; uv run python script02.py</code></p>
+                <p style="margin: 0.4rem 0 0;">Todos reciben el mismo entrenamiento: 10 épocas + 3 de fine-tuning.
+                    Avanzado: unos 9 minutos en CPU; está pre-corrido.</p>
+            </div>
+        </div>
+        <aside class="notes">
+            <p>Las convs tienen el 80&nbsp;% de los parámetros y casi todos los MACs: a propósito, para que
+                factorizarlas importe. La primera conv (1 canal de entrada) y la densa final no se tocan.</p>
+            <p>CP no está en el script: se calcula de forma iterativa y complica el ejemplo sin cambiar la conclusión.
+            </p>
+            <p>Los tiempos son en una CPU de escritorio de 16 hilos. Entrena cuatro redes, por eso es avanzado.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>script02.py: accuracy vs. MACs</h3>
+        <img src="figures/factorizacion-convs.png" style="max-height: 380px; margin: 0;">
+        <p style="font-size: 0.6em; margin-top: 0.3rem;">Naranja: Tucker-2 (después de entrenar). Verde: al diseñar.
+            Celeste:
+            el baseline, sin y con el mismo fine-tuning.</p>
+        <aside class="notes">
+            <p>Antes de mostrar: ¿cuál esperan que pierda más accuracy, la depthwise o Tucker-2 con el 25&nbsp;% de los
+                canales? Hacen casi los mismos MACs.</p>
+            <p>Ojo con la escala vertical: va de 88.75&nbsp;% a 90.75&nbsp;%. Todas las versiones quedan a menos de 2
+                puntos del baseline con FT.</p>
         </aside>
     </section>
 
@@ -340,109 +1007,267 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <tr><td style="padding: 0.25rem;">Estándar + FT</td><td>—</td><td style="text-align: right;">29.1 k</td><td style="text-align: right;">1.92 M (100 %)</td><td style="text-align: right;">4</td><td style="text-align: right;">—</td><td style="text-align: right;">90.6 %</td></tr>
-                    <tr style="color: #ffb86c;"><td style="padding: 0.25rem;">Tucker-2 (25 %)</td><td>después de entrenar</td><td style="text-align: right;">9.1 k</td><td style="text-align: right;">0.36 M (19 %)</td><td style="text-align: right;">8</td><td style="text-align: right;">81.6 %</td><td style="text-align: right;">89.2 %</td></tr>
-                    <tr style="color: #ffb86c;"><td style="padding: 0.25rem;">Tucker-2 (50 %)</td><td>después de entrenar</td><td style="text-align: right;">15.0 k</td><td style="text-align: right;">0.82 M (43 %)</td><td style="text-align: right;">8</td><td style="text-align: right;">88.6 %</td><td style="text-align: right;">90.3 %</td></tr>
-                    <tr style="color: #ffb86c;"><td style="padding: 0.25rem;">Tucker-2 (75 %)</td><td>después de entrenar</td><td style="text-align: right;">23.8 k</td><td style="text-align: right;">1.51 M (78 %)</td><td style="text-align: right;">8</td><td style="text-align: right;">89.2 %</td><td style="text-align: right;">90.7 %</td></tr>
-                    <tr style="color: #50fa7b;"><td style="padding: 0.25rem;">Depthwise separable</td><td>al diseñar</td><td style="text-align: right;">9.0 k</td><td style="text-align: right;">0.36 M (19 %)</td><td style="text-align: right;">6</td><td style="text-align: right;">—</td><td style="text-align: right;">88.8 %</td></tr>
-                    <tr style="color: #50fa7b;"><td style="padding: 0.25rem;">Espacial 3×1 + 1×3</td><td>al diseñar</td><td style="text-align: right;">17.5 k</td><td style="text-align: right;">1.02 M (53 %)</td><td style="text-align: right;">6</td><td style="text-align: right;">—</td><td style="text-align: right;">90.2 %</td></tr>
+                    <tr>
+                        <td style="padding: 0.25rem;">Estándar + FT</td>
+                        <td>—</td>
+                        <td style="text-align: right;">29.1 k</td>
+                        <td style="text-align: right;">1.92 M (100&nbsp;%)</td>
+                        <td style="text-align: right;">4</td>
+                        <td style="text-align: right;">—</td>
+                        <td style="text-align: right;">90.6&nbsp;%</td>
+                    </tr>
+                    <tr style="color: #ffb86c;">
+                        <td style="padding: 0.25rem;">Tucker-2 (25&nbsp;%)</td>
+                        <td>después de entrenar</td>
+                        <td style="text-align: right;">9.1 k</td>
+                        <td style="text-align: right;">0.36 M (19&nbsp;%)</td>
+                        <td style="text-align: right;">8</td>
+                        <td style="text-align: right;">81.6&nbsp;%</td>
+                        <td style="text-align: right;">89.2&nbsp;%</td>
+                    </tr>
+                    <tr style="color: #ffb86c;">
+                        <td style="padding: 0.25rem;">Tucker-2 (50&nbsp;%)</td>
+                        <td>después de entrenar</td>
+                        <td style="text-align: right;">15.0 k</td>
+                        <td style="text-align: right;">0.82 M (43&nbsp;%)</td>
+                        <td style="text-align: right;">8</td>
+                        <td style="text-align: right;">88.6&nbsp;%</td>
+                        <td style="text-align: right;">90.3&nbsp;%</td>
+                    </tr>
+                    <tr style="color: #ffb86c;">
+                        <td style="padding: 0.25rem;">Tucker-2 (75&nbsp;%)</td>
+                        <td>después de entrenar</td>
+                        <td style="text-align: right;">23.8 k</td>
+                        <td style="text-align: right;">1.51 M (78&nbsp;%)</td>
+                        <td style="text-align: right;">8</td>
+                        <td style="text-align: right;">89.2&nbsp;%</td>
+                        <td style="text-align: right;">90.7&nbsp;%</td>
+                    </tr>
+                    <tr style="color: #50fa7b;">
+                        <td style="padding: 0.25rem;">Depthwise separable</td>
+                        <td>al diseñar</td>
+                        <td style="text-align: right;">9.0 k</td>
+                        <td style="text-align: right;">0.36 M (19&nbsp;%)</td>
+                        <td style="text-align: right;">6</td>
+                        <td style="text-align: right;">—</td>
+                        <td style="text-align: right;">88.8&nbsp;%</td>
+                    </tr>
+                    <tr style="color: #50fa7b;">
+                        <td style="padding: 0.25rem;">Espacial 3×1 + 1×3</td>
+                        <td>al diseñar</td>
+                        <td style="text-align: right;">17.5 k</td>
+                        <td style="text-align: right;">1.02 M (53&nbsp;%)</td>
+                        <td style="text-align: right;">6</td>
+                        <td style="text-align: right;">—</td>
+                        <td style="text-align: right;">90.2&nbsp;%</td>
+                    </tr>
                 </tbody>
             </table>
-            <p style="margin-top: 0.7rem; text-align: left;">Sin fine-tuning, el estándar da 89.4 %. Todas las factorizaciones
-                <strong>suman capas</strong>: de 4 a 6 u 8.</p>
+            <p style="margin-top: 0.7rem; text-align: left;">Sin fine-tuning, el estándar da 89.4&nbsp;%. Todas las
+                factorizaciones
+                <strong>suman capas</strong> (la red queda más profunda): de 4 a 6 u 8.
+            </p>
         </div>
         <aside class="notes">
             <p>Lecturas:</p>
             <ul>
-                <li>Tucker-2 al 25 % y la depthwise hacen casi los mismos MACs (19 %) y dan casi lo mismo (89.2 % y 88.8 %). Tucker-2 parte de un modelo entrenado y necesita FT: sin él, cae al 81.6 %.</li>
-                <li>Tucker-2 al 75 % queda incluso un poco arriba del baseline con FT (90.7 % contra 90.6 %): son diferencias de una décima, dentro del ruido de una sola corrida.</li>
-                <li>La espacial ahorra menos: con C<sub>out</sub> = 2·C<sub>in</sub> y k = 3, la fracción es (C<sub>in</sub> + C<sub>out</sub>)/(C<sub>out</sub>·k) = 1/2.</li>
+                <li>Tucker-2 al 25&nbsp;% y la depthwise hacen casi los mismos MACs (19&nbsp;%) y dan casi lo mismo
+                    (89.2&nbsp;% y 88.8&nbsp;%). Tucker-2 parte de un modelo entrenado y necesita FT: sin él, cae al
+                    81.6&nbsp;%.</li>
+                <li>Tucker-2 al 75&nbsp;% queda incluso un poco arriba del baseline con FT (90.7&nbsp;% contra
+                    90.6&nbsp;%): son diferencias de una décima, dentro del ruido de una sola corrida.</li>
+                <li>La espacial ahorra la mitad en conv2 y conv3, como en la cuenta de la conv de 32 → 64; en toda la
+                    red, el 53&nbsp;%, porque conv1 y la densa no cambian.</li>
             </ul>
-            <p>La columna de capas es la que no se ve en los MACs: la vemos en la próxima diapo.</p>
+            <p>La columna de capas es la que no se ve en los parámetros ni en los MACs: la vemos en la próxima diapo.
+            </p>
         </aside>
     </section>
 
     <section>
-        <h3>Lo que no se ve en los MACs</h3>
+        <h3>Lo que no se ve en los parámetros y MACs</h3>
         <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;">Factorizar baja los parámetros y los MACs, pero tiene costos que esos dos números
+                no
+                muestran:</p>
             <ul>
-                <li style="margin-bottom: 0.5rem;"><strong>Más capas.</strong> Cada capa suma metadatos, bias y una llamada
-                    al runtime. En el TP, el <code>.espdl</code> incluye unos 24 KB de metadatos y bias: tener menos capas
-                    también cuenta.</li>
-                <li style="margin-bottom: 0.5rem;"><strong>Un tensor intermedio más.</strong> Si no tiene más canales que la
-                    entrada y la salida (Tucker-2 con R ≤ C<sub>in</sub> y R ≤ C<sub>out</sub>; depthwise con C<sub>out</sub> ≥
-                    C<sub>in</sub>), el pico de RAM no sube. Si los <em>expande</em> (el bloque invertido de MobileNetV2 los
-                    multiplica por 6; en el TP, por 4), sí.</li>
-                <li style="margin-bottom: 0.5rem;"><strong>Una recuantización más.</strong> En int8, cada capa redondea su
-                    salida: más capas, más error acumulado.</li>
-                <li style="margin-bottom: 0.5rem;"><strong>Fine-tuning.</strong> Factorizar después de entrenar casi siempre
-                    lo necesita.</li>
-                <li><strong>Menos MACs no es proporcionalmente menos tiempo.</strong> La depthwise hace pocas cuentas por cada
-                    dato que lee y suele aprovechar peor el SIMD: el tiempo baja menos que los MACs.</li>
+                <li style="margin-bottom: 0.45rem;"><strong>Más capas, más profundidad.</strong> Una capa pasa a ser dos
+                    o tres:
+                    la red queda más profunda y puede costar más entrenarla (por eso <a
+                        href="https://arxiv.org/abs/1704.04861" target="_blank" rel="noopener">MobileNet</a> pone
+                    BatchNorm entre
+                    la depthwise y la 1×1). Además, cada capa suma su bias, sus metadatos y una llamada más al runtime.
+                </li>
+                <li style="margin-bottom: 0.45rem;"><strong>Un tensor intermedio más.</strong> Entre las capas nuevas
+                    aparece
+                    un tensor de activaciones que antes no existía. Si tiene menos canales que la entrada y la salida de
+                    la
+                    conv original (Tucker-2 con R chico), el pico de RAM no sube. Si tiene más, sí: el bloque invertido
+                    de
+                    <a href="https://arxiv.org/abs/1801.04381" target="_blank" rel="noopener">MobileNetV2</a> multiplica
+                    los canales por 6.
+                </li>
+                <li style="margin-bottom: 0.45rem;"><strong>Una recuantización más.</strong> En int8, cada capa redondea
+                    su
+                    salida a 8 bits: con más capas se redondea más veces y el error se acumula.</li>
+                <li style="margin-bottom: 0.45rem;"><strong>Fine-tuning.</strong> Factorizar una red ya entrenada casi
+                    siempre
+                    necesita unas épocas de reentrenamiento para recuperar la accuracy.</li>
+                <li><strong>Menos MACs no es menos tiempo en la misma proporción.</strong> La depthwise hace pocas
+                    cuentas por
+                    cada dato que lee de memoria y aprovecha peor el SIMD: el tiempo baja menos que los MACs.</li>
             </ul>
-            <p style="margin-top: 0.6rem; color: #ffb86c;">Moraleja, como en cuantización: medir en la plataforma de destino.</p>
+            <p style="margin-top: 0.6rem; color: #ffb86c;">Moraleja, como en cuantización: medir en la plataforma de
+                destino.</p>
         </div>
         <aside class="notes">
-            <p>Los MACs son una buena primera aproximación del costo, pero no la única.</p>
-            <p>El pico de RAM de activaciones es lo que vive a la vez: la entrada y la salida de cada capa (más lo que espera para un atajo residual). Si la factorización mete un tensor intermedio con no más canales que la entrada y la salida, ese par nunca supera al original. Ojo: en el ejemplo, Tucker-2 al 75 % tiene R<sub>out</sub> = 24 en conv2, más que C<sub>in</sub> = 16, y ahí el par sube un poco (24 + 32 contra 16 + 32 canales), aunque el pico de toda la red no cambia. El bloque invertido de MobileNetV2 hace lo contrario a propósito: expande primero (×6 en MobileNetV2, ×4 en el TP), y ese tensor expandido puede ser el pico de toda la red.</p>
-            <p>Sobre el SIMD: una conv estándar reutiliza cada dato de entrada en C<sub>out</sub> filtros; la depthwise lo usa en uno solo. Con pocas cuentas por byte leído, la memoria limita antes que las unidades de cálculo.</p>
+            <p>Los parámetros y los MACs son una buena primera aproximación del costo, pero no la única.</p>
+            <p>Cómo se calcula el pico de RAM de activaciones: en cada capa están vivos a la vez su entrada y su salida
+                (más lo que espera para un atajo residual). Una conv de C<sub>in</sub> a C<sub>out</sub> ocupa
+                C<sub>in</sub> + C<sub>out</sub> canales.</p>
+            <ul>
+                <li>Con Tucker-2, los pares pasan a ser C<sub>in</sub> + R<sub>in</sub>, R<sub>in</sub> +
+                    R<sub>out</sub> y R<sub>out</sub> + C<sub>out</sub>. Si R<sub>in</sub> y R<sub>out</sub> no superan
+                    a C<sub>in</sub> ni a C<sub>out</sub>, ningún par supera al original. En el ejemplo, Tucker-2 al
+                    75&nbsp;% tiene R<sub>out</sub> = 24 en conv2, más que C<sub>in</sub> = 16: ahí el par sube un poco
+                    (24 + 32 contra 16 + 32 canales), aunque el pico de toda la red no cambia.</li>
+                <li>La depthwise deja un intermedio de C<sub>in</sub> canales (el mismo tamaño que la entrada): el pico
+                    no sube si C<sub>out</sub> ≥ C<sub>in</sub>, que es lo habitual.</li>
+                <li>El bloque invertido de MobileNetV2 hace lo contrario a propósito: expande primero (×6), y ese tensor
+                    expandido puede ser el pico de toda la red.</li>
+            </ul>
+            <p>Sobre la profundidad: aunque entre las capas nuevas no haya activación, el gradiente se multiplica por
+                más matrices al volver hacia atrás, y sus escalas pueden crecer o achicarse. El entrenamiento se vuelve
+                más sensible a la inicialización y al learning rate. Se controla con BatchNorm entre las capas (como
+                MobileNet) o con un fine-tuning de learning rate chico (como en el ejemplo).</p>
+            <p>Sobre el SIMD: una conv estándar reutiliza cada dato de entrada en C<sub>out</sub> filtros; la depthwise
+                lo usa en uno solo. Con pocas cuentas por byte leído, la memoria limita antes que las unidades de
+                cálculo.</p>
         </aside>
     </section>
+
+    <!-- ===================== CIERRE ===================== -->
 
     <section>
         <h3>LoRA: factorizar la actualización</h3>
         <div style="font-size: 0.66em; text-align: left;">
-            <p>Para adaptar un modelo grande a una tarea, LoRA (low-rank adaptation) congela los pesos originales
+            <p>Para adaptar un modelo grande a una tarea, <a href="https://arxiv.org/abs/2106.09685" target="_blank"
+                    rel="noopener">LoRA</a> (low-rank adaptation) congela los pesos originales
                 W<sub>0</sub> y entrena solo una actualización de rango bajo:</p>
-            <div style="background: rgba(255,255,255,0.1); padding: 0.6rem; border-radius: 0.5rem; text-align: center; margin: 0.6rem 0; font-size: 1.1em;">
+            <div
+                style="background: rgba(255,255,255,0.1); padding: 0.6rem; border-radius: 0.5rem; text-align: center; margin: 0.6rem 0; font-size: 1.1em;">
                 <code>W = W<sub>0</sub> + B · A</code>, con B (m × r) y A (r × n), r de 4 a 64
             </div>
             <ul>
-                <li style="margin-bottom: 0.4rem;">Se entrenan y se guardan solo A y B: megabytes en lugar de gigabytes, y mucha
+                <li style="margin-bottom: 0.4rem;">Se entrenan y se guardan solo A y B: megabytes en lugar de gigabytes,
+                    y mucha
                     menos memoria para entrenar.</li>
                 <li style="margin-bottom: 0.4rem;">En inferencia, B · A se suma a W<sub>0</sub>: <strong>no ahorra
-                    cuentas</strong>. Es una técnica de adaptación, no de compresión del modelo.</li>
-                <li>En el dispositivo: un solo modelo base y un <em>adapter</em> chico por tarea, que se carga y se cambia en
-                    tiempo de ejecución. Es lo que hace Apple con su modelo de ~3 B parámetros en el teléfono (adapters de
-                    rango 16, decenas de MB).</li>
+                        cuentas</strong>. Es una técnica de adaptación, no de compresión del modelo.</li>
+                <li>Un solo modelo base y un <em>adapter</em> chico por tarea o por cliente, que se carga y se cambia en
+                    tiempo de
+                    ejecución. Es la práctica habitual en la nube (un servidor como <a
+                        href="https://arxiv.org/abs/2311.03285" target="_blank" rel="noopener">S-LoRA</a> atiende miles
+                    de adapters sobre el
+                    mismo modelo base) y también en el dispositivo: <a
+                        href="https://machinelearning.apple.com/research/introducing-apple-foundation-models"
+                        target="_blank" rel="noopener">Apple</a> lo hace con su modelo de ~3 B parámetros en el
+                    teléfono (adapters de rango 16, decenas de MB).</li>
             </ul>
         </div>
         <aside class="notes">
-            <p>La hipótesis de LoRA es que el cambio que necesita el fine-tuning (ΔW) tiene rango bajo, aunque W<sub>0</sub> no lo tenga.</p>
-            <p>Para embebidos el interés es el último punto: en lugar de guardar un modelo entero por tarea (resumir, responder mails, etc.), se guarda un modelo base y varios adapters. El modelo base de Apple además está cuantizado a 2 y 4 bits (3.7 bits por peso en promedio). Fuente: "Introducing Apple's On-Device and Server Foundation Models", Apple Machine Learning Research, junio de 2024.</p>
+            <p>La hipótesis de LoRA es que el cambio que necesita el fine-tuning (ΔW) tiene rango bajo, aunque
+                W<sub>0</sub> no lo tenga. Es la misma idea de las primeras diapos, aplicada a la actualización en lugar
+                de a los pesos.</p>
+            <p>El último punto vale en los dos extremos. En la nube, muchos servicios de fine-tuning de LLMs guardan un
+                adapter por cliente en lugar de un modelo entero, y los sirven todos sobre el mismo modelo base cargado
+                una vez en la GPU (S-LoRA, Punica, y los servidores de inferencia habituales como vLLM). En el
+                dispositivo, en lugar de guardar un modelo entero por tarea (resumir, responder mails, etc.), se guarda
+                un modelo base y varios adapters. El modelo base de Apple además está cuantizado a 2 y 4 bits (3.7 bits
+                por peso en promedio). Fuente: "Introducing Apple's On-Device and Server Foundation Models", Apple
+                Machine Learning Research, junio de 2024.</p>
         </aside>
     </section>
 
     <section>
-        <h3>Factorización en el TP</h3>
-        <div style="font-size: 0.66em; text-align: left;">
-            <div style="display: flex; gap: 1rem;">
-                <div style="flex: 1; background: rgba(80,250,123,0.1); padding: 0.7rem; border-radius: 0.5rem;">
-                    <p style="margin: 0 0 0.3rem;"><strong style="color: #50fa7b;">Al diseñar</strong></p>
-                    <p style="margin: 0;"><code>modelos.py</code> ya trae dos bloques factorizados:</p>
-                    <ul style="margin: 0.3rem 0 0;">
-                        <li><code>"dws"</code>: depthwise separable (dw 3×3 → 1×1).</li>
-                        <li><code>"ir"</code>: el bloque invertido de MobileNetV2 (1×1 que expande → dw 3×3 → 1×1 que
-                            proyecta).</li>
-                    </ul>
-                </div>
-                <div style="flex: 1; background: rgba(255,184,108,0.1); padding: 0.7rem; border-radius: 0.5rem;">
-                    <p style="margin: 0 0 0.3rem;"><strong style="color: #ffb86c;">Después de entrenar</strong></p>
-                    <p style="margin: 0;">Partir del baseline (ResNet-56) y factorizar sus convs, por ejemplo con Tucker-2,
-                        seguido de un fine-tuning.</p>
-                </div>
-            </div>
-            <ul style="margin-top: 0.8rem;">
-                <li style="margin-bottom: 0.3rem;">ESP-DL ejecuta convs depthwise (<code>groups = C<sub>in</sub></code>): la depthwise
-                    está permitida. Otros valores de <code>groups</code> no están soportados.</li>
-                <li>El score premia pesos y MACs; los requisitos también miran el pico de activaciones. Midan cada variante
-                    con <code>evaluar.py</code>.</li>
-            </ul>
+        <h3>Qué se factoriza y cuándo</h3>
+        <div style="font-size: 0.56em;">
+            <table style="width: 100%; border-collapse: collapse;">
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="text-align: left; padding: 0.3rem;">Técnica</th>
+                        <th style="text-align: left; padding: 0.3rem;">Qué factoriza</th>
+                        <th style="text-align: left; padding: 0.3rem;">Cuándo</th>
+                        <th style="text-align: left; padding: 0.3rem;">Dónde aparece</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong style="color: #bd93f9;">SVD truncada</strong></td>
+                        <td style="padding: 0.3rem;">La matriz de una capa densa</td>
+                        <td style="padding: 0.3rem;">Después de entrenar (+ FT)</td>
+                        <td style="padding: 0.3rem;">Capas densas grandes</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong style="color: #ffb86c;">Tucker-2</strong></td>
+                        <td style="padding: 0.3rem;">Los canales de entrada y de salida de una conv</td>
+                        <td style="padding: 0.3rem;">Después de entrenar (+ FT)</td>
+                        <td style="padding: 0.3rem;"><a href="https://arxiv.org/abs/1511.06530" target="_blank"
+                                rel="noopener">Kim et al., 2016</a></td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong style="color: #ffb86c;">CP</strong></td>
+                        <td style="padding: 0.3rem;">Todas las dimensiones del kernel</td>
+                        <td style="padding: 0.3rem;">Después de entrenar (+ FT)</td>
+                        <td style="padding: 0.3rem;"><a href="https://arxiv.org/abs/1412.6553" target="_blank"
+                                rel="noopener">Lebedev et al., 2015</a></td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong style="color: #50fa7b;">Depthwise separable</strong></td>
+                        <td style="padding: 0.3rem;">Espacio y canales por separado</td>
+                        <td style="padding: 0.3rem;">Al diseñar</td>
+                        <td style="padding: 0.3rem;"><a href="https://arxiv.org/abs/1704.04861" target="_blank"
+                                rel="noopener">MobileNet</a>, EfficientNet</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong style="color: #50fa7b;">Espacial k×1 + 1×k</strong></td>
+                        <td style="padding: 0.3rem;">El kernel en el espacio</td>
+                        <td style="padding: 0.3rem;">Al diseñar (o después)</td>
+                        <td style="padding: 0.3rem;"><a href="https://arxiv.org/abs/1512.00567" target="_blank"
+                                rel="noopener">Inception-v3</a>; <a href="https://arxiv.org/abs/1405.3866"
+                                target="_blank" rel="noopener">Jaderberg et al., 2014</a></td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong style="color: #8be9fd;">LoRA</strong></td>
+                        <td style="padding: 0.3rem;">La actualización ΔW del fine-tuning</td>
+                        <td style="padding: 0.3rem;">Al adaptar un modelo</td>
+                        <td style="padding: 0.3rem;">LLMs</td>
+                    </tr>
+                </tbody>
+            </table>
+            <p style="margin-top: 0.8rem; text-align: left;">En el extremo,
+                <code>W ≈ Σ α<sub>i</sub> · B<sub>i</sub></code> con
+                B<sub>i</sub> ∈ {−1, +1}: una combinación de matrices binarias (<a
+                    href="https://arxiv.org/abs/1711.11294" target="_blank" rel="noopener">ABC-Net</a>). Las redes
+                binarias se ven en
+                <strong>cuantización</strong>.
+            </p>
         </div>
         <aside class="notes">
-            <p>No hay una receta: el punto es que sepan que las dos familias existen y qué costo tiene cada una.</p>
-            <p>Recordar lo de la diapo anterior: el bloque invertido expande los canales, así que puede subir el pico de activaciones aunque baje los MACs. Y cada capa extra suma metadatos al <code>.espdl</code>.</p>
-            <p>Combinar con las otras técnicas es lo habitual: factorizar, después cuantizar a int8 (obligatorio en el TP), y eventualmente destilar desde el baseline.</p>
+            <p>Recapitulación de todo lo visto. Dos preguntas ordenan todo: qué dimensión del peso se factoriza y en qué
+                momento.</p>
+            <ul>
+                <li>Después de entrenar: se toma un modelo ya entrenado, se descompone, y casi siempre hace falta un
+                    fine-tuning corto para recuperar la accuracy.</li>
+                <li>Al diseñar: la arquitectura ya viene factorizada y se entrena desde cero. No hay una matriz
+                    "original" que aproximar.</li>
+            </ul>
+            <p>Tucker-2 y la espacial suelen confundirse: Tucker-2 reduce canales, no toca el tamaño del kernel; la
+                espacial cambia un kernel 3×3 por un 3×1 seguido de un 1×3.</p>
+            <p>Sobre la binaria: con dos matrices de ±1 sin escalares, la suma vale −2, 0 o +2 (no −1 ni +1, como se
+                dijo en la edición pasada). Con escalares α<sub>1</sub> y α<sub>2</sub>, cada peso toma uno de 4 valores
+                ±α<sub>1</sub> ± α<sub>2</sub> (ABC-Net, 2017). Para XNOR y conteo de bits también hay que binarizar las
+                activaciones: está en la sección de cuantización.</p>
         </aside>
     </section>
 
@@ -450,44 +1275,73 @@
         <h3>Resumen: factorización</h3>
         <ul style="font-size: 0.65em; text-align: left; max-width: 820px; margin: 1rem auto;">
             <li style="margin-bottom: 0.4rem;">Factorizar es aproximar un peso por un producto de piezas más chicas. Las
-                matrices entrenadas concentran la energía en pocas direcciones.</li>
+                matrices entrenadas concentran la energía en pocas direcciones, y la SVD encuentra la mejor aproximación
+                de
+                rango k.</li>
             <li style="margin-bottom: 0.4rem;">Ejecutada como <strong>varias capas</strong>, una factorización reduce
-                parámetros <strong>y</strong> MACs, mientras el rango esté por debajo del límite m · n / (m + n).</li>
-            <li style="margin-bottom: 0.4rem;">Dos familias: <strong>después de entrenar</strong> (SVD, Tucker-2, CP, con
-                fine-tuning) y <strong>al diseñar</strong> (depthwise y espacial separables, MobileNet).</li>
-            <li style="margin-bottom: 0.4rem;">Suma capas: más metadatos, más recuantizaciones y, si expande canales, más RAM.
+                parámetros <strong>y</strong> MACs, mientras el rango esté por debajo del límite m · n / (m + n).
+                Conviene en
+                las capas grandes.</li>
+            <li style="margin-bottom: 0.4rem;">En convoluciones: <strong>después de entrenar</strong> (Tucker-2, CP, con
+                fine-tuning) o <strong>al diseñar</strong> (depthwise y espacial separables, MobileNet).</li>
+            <li style="margin-bottom: 0.4rem;">Suma capas: la red queda más profunda (más difícil de entrenar), con más
+                metadatos,
+                más recuantizaciones y, si expande canales, más RAM.
                 Menos MACs no garantiza proporcionalmente menos tiempo.</li>
             <li>LoRA factoriza la actualización del fine-tuning: sirve para adaptar modelos, no para ejecutarlos más
                 rápido.</li>
         </ul>
         <aside class="notes">
-            <p>Conexión con lo que sigue: la factorización al diseñar es, en el fondo, una decisión de arquitectura. NAS es buscar esas decisiones automáticamente.</p>
+            <p>Conexión con NAS: la factorización al diseñar es, en el fondo, una decisión de arquitectura. NAS es
+                buscar esas decisiones automáticamente.</p>
         </aside>
     </section>
 
     <section>
         <h3>Referencias</h3>
         <ul style="font-size: 0.5em; text-align: left; max-width: 900px; margin: 0.6rem auto;">
-            <li>Eckart y Young, <em>The approximation of one matrix by another of lower rank</em>, Psychometrika, 1936.</li>
-            <li>Denton et al., <em>Exploiting linear structure within convolutional networks for efficient evaluation</em>,
+            <li>Eckart y Young, <em><a href="https://doi.org/10.1007/BF02288367" target="_blank" rel="noopener">The
+                        approximation of one matrix by another of lower rank</a></em>, Psychometrika, 1936.</li>
+            <li>Tucker, <em><a href="https://doi.org/10.1007/BF02289464" target="_blank" rel="noopener">Some
+                        mathematical notes on three-mode factor analysis</a></em>, Psychometrika, 1966.</li>
+            <li>De Lathauwer, De Moor y Vandewalle, <em><a href="https://doi.org/10.1137/S0895479896305696"
+                        target="_blank" rel="noopener">A multilinear singular value decomposition</a></em>, SIAM J.
+                Matrix
+                Anal. Appl., 2000 (HOSVD).</li>
+            <li>Denton et al., <em><a href="https://arxiv.org/abs/1404.0736" target="_blank" rel="noopener">Exploiting
+                        linear structure within convolutional networks for efficient evaluation</a></em>,
                 NeurIPS 2014.</li>
-            <li>Jaderberg, Vedaldi y Zisserman, <em>Speeding up convolutional neural networks with low rank expansions</em>,
+            <li>Jaderberg, Vedaldi y Zisserman, <em><a href="https://arxiv.org/abs/1405.3866" target="_blank"
+                        rel="noopener">Speeding up convolutional neural networks with low rank expansions</a></em>,
                 BMVC 2014.</li>
-            <li>Lebedev et al., <em>Speeding-up convolutional neural networks using fine-tuned CP-decomposition</em>, ICLR
+            <li>Lebedev et al., <em><a href="https://arxiv.org/abs/1412.6553" target="_blank" rel="noopener">Speeding-up
+                        convolutional neural networks using fine-tuned CP-decomposition</a></em>, ICLR
                 2015.</li>
-            <li>Kim et al., <em>Compression of deep convolutional neural networks for fast and low power mobile
-                applications</em>, ICLR 2016 (Tucker-2).</li>
-            <li>Szegedy et al., <em>Rethinking the Inception architecture for computer vision</em>, CVPR 2016.</li>
-            <li>Howard et al., <em>MobileNets: efficient convolutional neural networks for mobile vision applications</em>,
+            <li>Kim et al., <em><a href="https://arxiv.org/abs/1511.06530" target="_blank" rel="noopener">Compression of
+                        deep convolutional neural networks for fast and low power mobile
+                        applications</a></em>, ICLR 2016 (Tucker-2).</li>
+            <li>Szegedy et al., <em><a href="https://arxiv.org/abs/1512.00567" target="_blank" rel="noopener">Rethinking
+                        the Inception architecture for computer vision</a></em>, CVPR 2016.</li>
+            <li>Howard et al., <em><a href="https://arxiv.org/abs/1704.04861" target="_blank" rel="noopener">MobileNets:
+                        efficient convolutional neural networks for mobile vision applications</a></em>,
                 2017.</li>
-            <li>Sandler et al., <em>MobileNetV2: inverted residuals and linear bottlenecks</em>, CVPR 2018.</li>
-            <li>Lin, Zhao y Pan, <em>Towards accurate binary convolutional neural network</em> (ABC-Net), NeurIPS 2017.</li>
-            <li>Hu et al., <em>LoRA: low-rank adaptation of large language models</em>, ICLR 2022.</li>
-            <li>Apple, <em>Introducing Apple's on-device and server foundation models</em>, Apple Machine Learning Research,
+            <li>Sandler et al., <em><a href="https://arxiv.org/abs/1801.04381" target="_blank"
+                        rel="noopener">MobileNetV2: inverted residuals and linear bottlenecks</a></em>, CVPR 2018.</li>
+            <li>Lin, Zhao y Pan, <em><a href="https://arxiv.org/abs/1711.11294" target="_blank" rel="noopener">Towards
+                        accurate binary convolutional neural network</a></em> (ABC-Net), NeurIPS 2017.</li>
+            <li>Hu et al., <em><a href="https://arxiv.org/abs/2106.09685" target="_blank" rel="noopener">LoRA: low-rank
+                        adaptation of large language models</a></em>, ICLR 2022.</li>
+            <li>Sheng et al., <em><a href="https://arxiv.org/abs/2311.03285" target="_blank" rel="noopener">S-LoRA:
+                        serving thousands of concurrent LoRA adapters</a></em>, MLSys 2024.</li>
+            <li>Apple, <em><a href="https://machinelearning.apple.com/research/introducing-apple-foundation-models"
+                        target="_blank" rel="noopener">Introducing Apple's on-device and server foundation
+                        models</a></em>, Apple Machine Learning Research,
                 2024.</li>
         </ul>
         <aside class="notes">
-            <p>Kim et al. 2016 es la referencia práctica de Tucker-2 en convs; Lebedev et al. 2015, la de CP. Jaderberg et al. 2014 propone la separación espacial (k×1 + 1×k) aplicada a modelos entrenados.</p>
+            <p>Kim et al. 2016 es la referencia práctica de Tucker-2 en convs; Lebedev et al. 2015, la de CP. Jaderberg
+                et al. 2014 propone la separación espacial (k×1 + 1×k) aplicada a modelos entrenados; Denton et al.
+                2014, la SVD sobre el kernel visto como matriz.</p>
         </aside>
     </section>
 

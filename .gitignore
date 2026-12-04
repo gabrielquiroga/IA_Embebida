@@ -1,0 +1,22 @@
+# Lo que generan los ejemplos al correrlos (no es código)
+
+# Datos descargados (caché compartida de los ejemplos)
+ejemplos/datasets/*
+!ejemplos/datasets/.gitkeep
+
+# Modelos entrenados y salidas de los scripts. De outputs/ se versionan sólo las
+# figuras (.png, .jpg) y los resúmenes (.json); los modelos que vienen ya
+# entrenados están en carpetas con otro nombre (por ejemplo entrenados/)
+ejemplos/*/models/*
+!ejemplos/*/models/.gitkeep
+ejemplos/*/outputs/*
+!ejemplos/*/outputs/.gitkeep
+!ejemplos/*/outputs/*.png
+!ejemplos/*/outputs/*.jpg
+!ejemplos/*/outputs/*.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/

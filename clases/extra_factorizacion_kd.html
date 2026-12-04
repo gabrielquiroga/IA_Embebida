@@ -1,0 +1,188 @@
+<!-- 22. Achicar con factorización y recuperar con KD -->
+<section>
+    <section>
+        <h2 class="gradient-text">22. Achicar con factorización y recuperar con KD</h2>
+        <p>Tema extra: comprimir una red entrenada y recuperar la accuracy</p>
+        <ul style="font-size: 0.75em; text-align: left; max-width: 780px; margin: 1.2rem auto;">
+            <li style="margin-bottom: 0.3rem;">La idea: el modelo original hace de profesor del comprimido</li>
+            <li style="margin-bottom: 0.3rem;">Sin etiquetas: el profesor etiqueta</li>
+            <li style="margin-bottom: 0.3rem;">El ejemplo: Tucker-2 sobre una CNN de Fashion MNIST y cuatro formas de hacer el
+                fine-tuning (<code>script01.py</code>)</li>
+            <li>Qué conviene y cuánto cuesta</li>
+        </ul>
+        <aside class="notes">
+            <p>Sección extra, para profundizar: no es parte del recorrido obligatorio. Junta dos técnicas de la parte de compresión: Factorización (Tucker-2) para achicar la red y Knowledge Distillation para recuperar la accuracy. Supone que ya vieron las dos.</p>
+            <p>Hilo conductor: casi toda compresión hecha después de entrenar baja la accuracy, y casi siempre se sigue con un fine-tuning. La pregunta es si el modelo original, usado como profesor, ayuda en ese fine-tuning.</p>
+        </aside>
+    </section>
+
+    <!-- ===================== LA IDEA ===================== -->
+
+    <section>
+        <h3>Recuperar un modelo comprimido</h3>
+        <div style="font-size: 0.62em; text-align: left;">
+            <p style="margin-top: 0;">Después de comprimir (pruning, factorización, cuantización) casi siempre hay un
+                fine-tuning. El modelo original puede hacer de profesor: ya está entrenado.</p>
+            <div style="text-align: center;">
+                <img src="figures/fkd-diagrama.png" style="max-height: 280px; margin: 0.2rem 0;">
+            </div>
+            <ul style="margin-top: 0.3rem;">
+                <li>Tucker-2 conserva C<sub>in</sub> y C<sub>out</sub> de cada conv (solo comprime por dentro): las activaciones
+                    de conv1, conv2 y conv3 tienen la misma forma en los dos modelos. Se comparan capa por capa,
+                    <strong>sin proyector</strong>.</li>
+            </ul>
+        </div>
+        <aside class="notes">
+            <p>Es el caso más directo para embebidos: el profesor no cuesta nada extra, porque es el modelo que teníamos antes de comprimir.</p>
+            <p>Recordatorio de Factorización: Tucker-2 reemplaza una conv de C<sub>in</sub> a C<sub>out</sub> por una 1×1 que baja a R<sub>in</sub> canales, una k×k de R<sub>in</sub> a R<sub>out</sub> y una 1×1 que vuelve a C<sub>out</sub>. Por fuera, la salida tiene la misma forma que la de la conv original.</p>
+            <p>La pérdida de activaciones se suma en las tres convs, más el término de salidas. conv1 no se factoriza, pero se entrena: su término arranca en 0 y la mantiene cerca de la del profesor. En conv2 y conv3, el término empuja a las convs factorizadas a reproducir la salida de las originales.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Sin etiquetas: el profesor etiqueta</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;">Con α = 1, la pérdida no usa las etiquetas: solo el profesor.</p>
+            <div style="background: rgba(255,255,255,0.1); padding: 0.4rem; border-radius: 0.5rem; text-align: center; margin: 0.4rem 0; font-size: 1.05em;">
+                <code>L = T<sup>2</sup> · KL(profesor ‖ alumno) + β · Σ<sub>capas</sub> MSE(h<sub>alumno</sub>, h<sub>profesor</sub>)</code>
+            </div>
+            <ul>
+                <li style="margin-bottom: 0.4rem;">Sirve cuando hay datos sin etiquetar: imágenes del propio dispositivo, del
+                    cliente, que nadie etiquetó.</li>
+                <li style="margin-bottom: 0.4rem;">Es la idea original: <a href="https://doi.org/10.1145/1150402.1150464" target="_blank" rel="noopener">Buciluǎ et al., 2006</a> etiquetaban con un ensemble grande muchos datos sin
+                    etiquetar (o generados, si no había) y entrenaban con eso una red chica.</li>
+                <li>El alumno hereda los errores del profesor: no hay etiqueta que lo corrija.</li>
+            </ul>
+            <p class="fragment" style="margin-top: 0.6rem; color: #ffb86c;">El modelo comprimido del ejemplo arranca en 43.9&nbsp;%.
+                ¿Cuánto esperan que recupere sin ninguna etiqueta?</p>
+        </div>
+        <aside class="notes">
+            <p>En <code>script01.py</code>, la variante "sin etiquetas" usa las imágenes del train pero no sus etiquetas: es lo mismo que tener 60&nbsp;000 imágenes sin etiquetar.</p>
+            <p>Para llevar a casa: si el modelo grande ya existe, juntar datos sin etiquetar suele ser mucho más barato que etiquetarlos. Lo mismo hace DistilBERT, que destila sobre texto sin etiquetar.</p>
+            <p>La respuesta, en las diapos que siguen.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>script01.py: factorizar y recuperar</h3>
+        <div style="font-size: 0.62em; text-align: left;">
+            <p style="margin-top: 0;">En <code>examples/factorizacion_kd/</code>, sobre Fashion MNIST. El profesor es una CNN
+                entrenada (convs de 16, 32 y 64 canales y una densa, como en los ejemplos de convoluciones de Factorización). El alumno, la misma con Tucker-2 en conv2 y conv3, con 1/8 de los canales:</p>
+            <table style="width: 92%; margin: 0.4rem auto; border-collapse: collapse; table-layout: fixed;">
+                <colgroup><col style="width: 30%;"><col style="width: 17%;"><col style="width: 17%;"><col style="width: 18%;"><col style="width: 18%;"></colgroup>
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="text-align: left; padding: 0.3rem;">Modelo</th>
+                        <th style="text-align: right; padding: 0.3rem;">Parámetros</th>
+                        <th style="text-align: right; padding: 0.3rem;">MACs</th>
+                        <th style="text-align: right; padding: 0.3rem; white-space: nowrap;">% del baseline</th>
+                        <th style="text-align: right; padding: 0.3rem;">Accuracy</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td style="padding: 0.3rem;"><span style="color: #bd93f9;">Baseline (profesor)</span></td><td style="text-align: right; padding: 0.3rem;">29&nbsp;066</td><td style="text-align: right; padding: 0.3rem;">1&nbsp;924&nbsp;992</td><td style="text-align: right; padding: 0.3rem;">100&nbsp;%</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;">89.44&nbsp;%</td></tr>
+                    <tr><td style="padding: 0.3rem;"><span style="color: #50fa7b;">Tucker-2 (alumno)</span></td><td style="text-align: right; padding: 0.3rem;">7&nbsp;186</td><td style="text-align: right; padding: 0.3rem;">209&nbsp;600</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;">24.7&nbsp;% / 10.9&nbsp;%</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;">43.90&nbsp;% sin FT</td></tr>
+                </tbody>
+            </table>
+            <p style="margin: 0.4rem 0 0.2rem;">Fine-tuning de 5 épocas de todo el alumno (LR / 5, 3 semillas), cuatro variantes:
+                <span style="color: #8be9fd;">solo etiquetas</span> (CE), <span style="color: #50fa7b;">KD por salidas</span>,
+                <span style="color: #ff79c6;">salidas + activaciones</span> (conv1 a conv3) y
+                <span style="color: #ffb86c;">sin etiquetas</span>. Referencia: el baseline sin comprimir con el mismo fine-tuning.</p>
+            <div style="margin-top: 0.6rem; background: rgba(255,255,255,0.05); padding: 0.6rem 1rem; border-radius: 0.5rem;">
+                <p style="margin: 0;"><code>cd examples/factorizacion_kd &amp;&amp; uv run python script01.py</code></p>
+                <p style="margin: 0.3rem 0 0;">Avanzado: unos 13 minutos en CPU; está pre-corrido.</p>
+            </div>
+        </div>
+        <aside class="notes">
+            <p>% del baseline: parámetros / MACs. Los MACs bajan más que los parámetros porque conv2 y conv3 son las que hacen casi todas las cuentas, y la densa final (que no se toca) tiene muchos parámetros y pocos MACs.</p>
+            <p>Los rangos son muy chicos a propósito: R<sub>in</sub>, R<sub>out</sub> = 2 y 4 en conv2, 4 y 8 en conv3. Se eligieron para que el fine-tuning con etiquetas quede lejos del baseline y haya margen para ver si KD recupera más: con 1/8 de los canales queda 3.6 puntos debajo del baseline + FT; con 1/4, en una prueba de calibración, quedaba a 1.2 (esa prueba no está en los resultados guardados; quedó anotada junto a <code>RATIO</code> en el script).</p>
+            <p>Las cuatro variantes parten de una copia del mismo modelo comprimido; solo cambia la pérdida. Se entrena el alumno entero (conv1, las convs factorizadas y la densa) y el profesor queda congelado. El baseline + FT también entrena todos sus parámetros. La función <code>tucker2</code> está copiada de factorización para que el script sea autocontenido.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>script01.py: curvas de fine-tuning</h3>
+        <img src="figures/fkd-curvas.png" style="max-height: 330px; margin: 0;">
+        <p style="font-size: 0.6em; margin-top: 0.3rem;">Todas recuperan la mayor parte en la primera época (de 43.9&nbsp;% a entre
+            82 y 85&nbsp;%). Solo etiquetas queda arriba en todas las épocas. Sin etiquetas llega a 85.5&nbsp;%.</p>
+        <aside class="notes">
+            <p>A la izquierda, desde la época 0 (el modelo comprimido sin fine-tuning); a la derecha, un zoom de las épocas 1 a 5. La línea violeta es el baseline con el mismo fine-tuning (90.6&nbsp;%).</p>
+            <p>Lo que se esperaba: que KD recuperara más rápido, porque el profesor da más información por imagen. No pasó: ya en la primera época, solo etiquetas va adelante (84.52&nbsp;% contra 82.77&nbsp;% de KD por salidas).</p>
+            <p>Las curvas siguen subiendo en la época 5, y la distancia entre solo etiquetas y KD por salidas se achica: 1.75 puntos tras la época 1, 0.84 tras la 5. Con un fine-tuning más largo podría cerrarse. No lo medimos.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>script01.py: la tabla</h3>
+        <div style="font-size: 0.62em;">
+            <table style="width: 96%; margin: 0 auto; border-collapse: collapse; table-layout: fixed;">
+                <colgroup><col style="width: 31%;"><col style="width: 13%;"><col style="width: 20%;"><col style="width: 20%;"><col style="width: 16%;"></colgroup>
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="text-align: left; padding: 0.3rem;">Fine-tuning</th>
+                        <th style="text-align: center; padding: 0.3rem;">Etiquetas</th>
+                        <th style="text-align: right; padding: 0.3rem; white-space: nowrap;">Tras 1 época</th>
+                        <th style="text-align: right; padding: 0.3rem; white-space: nowrap;">Tras 5 épocas</th>
+                        <th style="text-align: right; padding: 0.3rem; white-space: nowrap;">s por FT</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td style="padding: 0.3rem;"><span style="color: #bd93f9;">Baseline + FT</span></td><td style="text-align: center; padding: 0.3rem;">sí</td><td style="text-align: right; padding: 0.3rem;">—</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;">90.56&nbsp;±&nbsp;0.11&nbsp;%</td><td style="text-align: right; padding: 0.3rem;">—</td></tr>
+                    <tr><td style="padding: 0.3rem;">Comprimido sin FT</td><td style="text-align: center; padding: 0.3rem;">—</td><td style="text-align: right; padding: 0.3rem;">—</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;">43.90&nbsp;%</td><td style="text-align: right; padding: 0.3rem;">—</td></tr>
+                    <tr style="border-top: 2px solid #44475a;"><td style="padding: 0.3rem;"><span style="color: #8be9fd;">Solo etiquetas</span></td><td style="text-align: center; padding: 0.3rem;">sí</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;">84.52&nbsp;±&nbsp;0.10&nbsp;%</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;"><strong style="color: #8be9fd;">86.94&nbsp;±&nbsp;0.17&nbsp;%</strong></td><td style="text-align: right; padding: 0.3rem;">30</td></tr>
+                    <tr><td style="padding: 0.3rem;"><span style="color: #50fa7b;">KD por salidas</span></td><td style="text-align: center; padding: 0.3rem;">sí</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;">82.77&nbsp;±&nbsp;0.04&nbsp;%</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;">86.09&nbsp;±&nbsp;0.14&nbsp;%</td><td style="text-align: right; padding: 0.3rem;">50</td></tr>
+                    <tr><td style="padding: 0.3rem;"><span style="color: #ff79c6;">Salidas + activaciones</span></td><td style="text-align: center; padding: 0.3rem;">sí</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;">82.97&nbsp;±&nbsp;0.05&nbsp;%</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;">85.91&nbsp;±&nbsp;0.06&nbsp;%</td><td style="text-align: right; padding: 0.3rem;">57</td></tr>
+                    <tr><td style="padding: 0.3rem;"><span style="color: #ffb86c;">Sin etiquetas</span></td><td style="text-align: center; padding: 0.3rem;">no</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;">82.28&nbsp;±&nbsp;0.05&nbsp;%</td><td style="text-align: right; padding: 0.3rem; white-space: nowrap;"><strong style="color: #ffb86c;">85.48&nbsp;±&nbsp;0.07&nbsp;%</strong></td><td style="text-align: right; padding: 0.3rem;">61</td></tr>
+                </tbody>
+            </table>
+            <div class="fragment" style="margin-top: 0.6rem; text-align: left; background: rgba(255,255,255,0.08); padding: 0.5rem 0.8rem; border-radius: 0.5rem;">
+                <p style="margin: 0 0 0.3rem;">Con este fine-tuning corto, <strong>KD queda casi 1 punto debajo de solo
+                    etiquetas</strong> (0.84 y 1.03), con desvíos de 0.17 o menos: no es ruido. Y tarda de 1.7 a 1.9 veces más.</p>
+                <p style="margin: 0;"><strong>Sin ninguna etiqueta</strong>, recupera de 43.9&nbsp;% a 85.5&nbsp;%: 1.5 puntos menos
+                    que con etiquetas.</p>
+            </div>
+        </div>
+        <aside class="notes">
+            <p>Media&nbsp;±&nbsp;desvío entre 3 semillas. Los desvíos son muy chicos porque todas las semillas parten del mismo modelo comprimido: solo cambia el orden de los batches.</p>
+            <p>Lectura honesta: en este ejemplo, si hay etiquetas, el fine-tuning de siempre es mejor y más barato. KD vale la pena si no hay etiquetas: con 60&nbsp;000 imágenes sin etiquetar y el modelo original, se recupera casi todo lo que recupera el fine-tuning con etiquetas (85.5&nbsp;% contra 86.9&nbsp;%).</p>
+            <p>Ninguna variante llega al baseline + FT (90.6&nbsp;%), que tuvo el mismo fine-tuning. Puede ser por capacidad (1/8 de los canales en conv2 y conv3) y también porque 5 épocas no alcanzan: las curvas siguen subiendo. No medimos cuánto pesa cada cosa.</p>
+        </aside>
+    </section>
+
+    <!-- ===================== CIERRE ===================== -->
+
+    <section>
+        <h3>Qué nos llevamos</h3>
+        <ul style="font-size: 0.66em; text-align: left; max-width: 900px; margin: 0.6rem auto;">
+            <li style="margin-bottom: 0.5rem;">Tucker-2 dejó la CNN en el 24.7&nbsp;% de los parámetros y el 10.9&nbsp;% de los MACs,
+                pero la accuracy cayó de 89.4&nbsp;% a 43.9&nbsp;%. <strong>Comprimir sin fine-tuning no sirve.</strong></li>
+            <li style="margin-bottom: 0.5rem;">Con etiquetas, el fine-tuning de siempre (5 épocas) la llevó a 86.9&nbsp;%: más que
+                KD, y más barato.</li>
+            <li style="margin-bottom: 0.5rem;">Sin etiquetas, el modelo original como profesor la llevó a 85.5&nbsp;%: 1.5 puntos
+                menos, sin etiquetar nada.</li>
+            <li>Ninguna variante llegó al baseline con el mismo fine-tuning (90.6&nbsp;%): con 1/8 de los canales, algo se pierde.</li>
+        </ul>
+        <p class="fragment" style="font-size: 0.66em; color: #ffb86c;">Lo mismo vale después de podar o de cuantizar: el
+            modelo original siempre está disponible como profesor. Que convenga hay que medirlo.</p>
+        <aside class="notes">
+            <p>Para embebidos, este es el uso más directo de KD: el profesor no cuesta nada extra, porque es el modelo que teníamos antes de comprimir.</p>
+            <p>Lo que mide este ejemplo es un fine-tuning corto (5 épocas). Las curvas siguen subiendo: con más épocas, las distancias pueden cambiar. No lo medimos.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Referencias</h3>
+        <ul style="font-size: 0.5em; text-align: left; max-width: 920px; margin: 0.6rem auto;">
+            <li>Kim et al., <em><a href="https://arxiv.org/abs/1511.06530" target="_blank" rel="noopener">Compression of deep convolutional neural networks for fast and low power mobile
+                applications</a></em>, ICLR 2016 (Tucker-2).</li>
+            <li>Buciluǎ, Caruana y Niculescu-Mizil, <em><a href="https://doi.org/10.1145/1150402.1150464" target="_blank" rel="noopener">Model compression</a></em>, KDD 2006.</li>
+            <li>Hinton, Vinyals y Dean, <em><a href="https://arxiv.org/abs/1503.02531" target="_blank" rel="noopener">Distilling the knowledge in a neural network</a></em>, NIPS 2014 Deep Learning Workshop
+                (arXiv 2015).</li>
+            <li>Romero et al., <em><a href="https://arxiv.org/abs/1412.6550" target="_blank" rel="noopener">FitNets: hints for thin deep nets</a></em>, ICLR 2015.</li>
+        </ul>
+        <aside class="notes">
+            <p>Kim et al. 2016 es la referencia práctica de Tucker-2 en convs, con fine-tuning después de factorizar. Hinton et al. 2015 y Romero et al. 2015 son KD por salidas y por activaciones; Buciluǎ et al. 2006, la idea de etiquetar datos sin etiquetas con el modelo grande.</p>
+        </aside>
+    </section>
+
+</section>

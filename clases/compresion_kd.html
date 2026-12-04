@@ -1,158 +1,1350 @@
-<!-- 14. Knowledge Distillation -->
+<!-- 12. Knowledge Distillation (KD) -->
 <section>
     <section>
-        <h2 class="gradient-text">13. Knowledge Distillation (KD)</h2>
-        <p>Transfiriendo sabiduría: del Profesor al Alumno</p>
+        <h2 class="gradient-text">12. Knowledge Distillation (KD)</h2>
+        <p>Entrenar un modelo chico con la ayuda de uno grande</p>
+        <ul style="font-size: 0.75em; text-align: left; max-width: 800px; margin: 1.2rem auto;">
+            <li style="margin-bottom: 0.3rem;">La idea: etiquetas blandas, temperatura y la pérdida, con un ejercicio
+            </li>
+            <li style="margin-bottom: 0.3rem;">KD por salidas: en Fashion MNIST no gana (<code>script01.py</code>); en
+                CIFAR-100,
+                con un modelo grande achicado mucho, sí (<code>script02.py</code>)</li>
+            <li style="margin-bottom: 0.3rem;">KD por activaciones: FitNets y attention transfer
+                (<code>script03.py</code>)</li>
+            <li style="margin-bottom: 0.3rem;">KD en el fine-tuning después de comprimir, incluso sin etiquetas</li>
+            <li>Cuándo ayuda, KD con otras técnicas y en LLMs</li>
+        </ul>
+        <aside class="notes">
+            <p>Knowledge distillation (destilación de conocimiento): un modelo grande ya entrenado, el profesor, ayuda a
+                entrenar uno chico, el alumno.</p>
+            <p>La idea es de Buciluǎ, Caruana y Niculescu-Mizil (2006), que la llamaron "model compression". El nombre y
+                la versión con temperatura son de Hinton, Vinyals y Dean (2015).</p>
+            <p>En la edición pasada esta sección solo se nombró. Esta vez hay tres ejemplos en código, corridos con
+                varias semillas: dos en Fashion MNIST, donde KD no mejoró la accuracy, y uno en CIFAR-100, donde sí.
+                Vamos a ver qué hizo KD en cada uno y qué no hizo, con los números.</p>
+        </aside>
     </section>
 
-    <!-- 1. Concepto y Temperatura -->
+    <!-- ===================== LA IDEA ===================== -->
+
     <section>
-        <h3>El Concepto: Más allá del Hard Target</h3>
-        <div style="font-size: 0.75em; text-align: left;">
-            <p>Si NAS construye la casa, Pruning quita los muros y Factorización comprime, KD es el proceso de transferir "los apuntes resumidos" del modelo gigante al modelo minúsculo.</p>
-            <p style="margin-top: 1rem;"><strong style="color: #8be9fd;">Soft Targets y el "Dark Knowledge"</strong></p>
-            <p>Las etiquetas duras o <em>Hard Targets</em> (ej. 100% Perro, 0% Gato) destruyen información relacional. Un Profesor destila <em>Soft Targets</em> (90% Perro, 9% Gato), revelando similitudes de características.</p>
-            <div style="background: rgba(255,255,255,0.1); padding: 0.8rem; border-radius: 0.5rem; text-align: center; margin: 0.8rem 0; font-size: 1em;">
-                <code>q<sub>i</sub> = exp(z<sub>i</sub> / T) / Σ exp(z<sub>j</sub> / T)</code>
+        <h3>El mismo alumno, entrenado distinto</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;">El <strong style="color: #bd93f9;">profesor</strong> es un modelo grande ya
+                entrenado.
+                El <strong style="color: #50fa7b;">alumno</strong> es un modelo chico que aprende a imitar sus salidas,
+                además
+                de (o en lugar de) las etiquetas.</p>
+            <div style="text-align: center;">
+                <img src="figures/kd-idea.png" style="max-height: 250px; margin: 0.2rem 0;">
             </div>
-            <p>Para amplificar esto se usa la <strong>Temperatura (T)</strong>. Al subir <em>T</em>, la distribución de probabilidad se suaviza, permitiendo al Alumno percibir las conexiones diminutas y estructurales entre clases.</p>
-            <p style="color: #50fa7b; margin-top: 0.8rem;">El Alumno entrena minimizando el error contra las etiquetas reales <strong>+</strong> imitando la distribución de soft-targets del Profesor.</p>
+            <div
+                style="background: rgba(255,255,255,0.1); padding: 0.5rem 0.8rem; border-radius: 0.5rem; margin-top: 0.4rem;">
+                <strong>KD no achica el modelo.</strong> La arquitectura del alumno se elige antes (al diseñar, con
+                pruning,
+                factorización o cuantización). KD cambia solo cómo se entrena: la memoria y la latencia del alumno son
+                las mismas.
+            </div>
+            <p class="fragment" style="margin-top: 0.5rem; color: #ffb86c;">Si el alumno ya tiene las etiquetas, ¿qué
+                gana
+                imitando al profesor?</p>
         </div>
+        <aside class="notes">
+            <p>El dibujo es el ejemplo que vamos a usar: un profesor de 241&nbsp;546 parámetros y 7.6 M MACs, y un
+                alumno de 8&nbsp;778 parámetros y 0.51 M MACs (27 veces menos parámetros y 15 veces menos MACs).</p>
+            <p>Para los de embebidos: lo que se despliega es el alumno. El profesor solo existe durante el
+                entrenamiento, en la PC o en la nube. Si KD mejora algo, es la accuracy del modelo chico que ya
+                elegimos; no cambia lo que cuesta ejecutarlo.</p>
+            <p>Para los de IA: es un cambio en la función de pérdida, nada más.</p>
+            <p>La respuesta a la pregunta está en la diapo que sigue.</p>
+        </aside>
     </section>
 
-    <!-- 2. Formas de aplicar KD -->
     <section>
-        <h3>Formas Prácticas en CNNs</h3>
-        <div style="font-size: 0.65em; text-align: left;">
-            <div style="display: grid; grid-template-columns: 1fr; gap: 12px;">
-                <div style="background: rgba(255,255,255,0.05); border-radius: 0.5rem; padding: 12px;">
-                    <strong style="color: #ff79c6;">A. Response-Based KD (Destilación de Salidas)</strong>
-                    <p style="margin: 0.3rem 0 0;">El método clásico. El Alumno imita únicamente los Logits finales del Profesor. Barato computacionalmente, ideal para condensar múltiples modelos en la nube (<em>Ensembles</em>) en un solo modelo.</p>
-                </div>
-                <div style="background: rgba(255,255,255,0.05); border-radius: 0.5rem; padding: 12px;">
-                    <strong style="color: #50fa7b;">B. Feature-Based KD (Mapas de Características)</strong>
-                    <p style="margin: 0.3rem 0 0;">El Alumno imita los tensores internos convolucionales (pide el "procedimiento" y no solo el resultado). <strong>Solución al diferente tamaño de capas:</strong> se insertan convoluciones 1x1 en el Alumno para igualar canales (ej. de 64 a 256) posibilitando el error MSE con el Profesor.</p>
-                </div>
-                <div style="background: rgba(255,255,255,0.05); border-radius: 0.5rem; padding: 12px;">
-                    <strong style="color: #8be9fd;">C. Relation-Based KD (Destilación de Relaciones)</strong>
-                    <p style="margin: 0.3rem 0 0;">El alumno imita la <em>topología espacial</em> o relación entre distintas imágenes del lote (ej. usando matrices de Gram). Genera un entendimiento del espacio latente y extrema robustez al ruido.</p>
-                </div>
+        <h3>Etiquetas duras y etiquetas blandas</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;">Una camisa del test. La etiqueta dice "camisa" y nada más (one-hot). El profesor
+                dice
+                76&nbsp;% camisa y 20&nbsp;% remera.</p>
+            <div style="text-align: center;">
+                <img src="figures/kd-etiquetas.png" style="max-height: 270px; margin: 0.2rem 0;">
             </div>
+            <ul style="margin-top: 0.3rem;">
+                <li style="margin-bottom: 0.3rem;">La <strong>etiqueta dura</strong> dice cuál es la clase. La salida
+                    del
+                    profesor, la <strong>etiqueta blanda</strong>, dice además a qué otras clases se parece esta imagen.
+                </li>
+                <li>A esa información se la conoce como <em>dark knowledge</em> (Hinton). En el paper
+                    (<a href="https://arxiv.org/abs/1503.02531" target="_blank" rel="noopener">Hinton et al., 2015</a>):
+                    las
+                    probabilidades relativas de las respuestas incorrectas dicen mucho de cómo generaliza el modelo.
+                </li>
+            </ul>
+            <p class="fragment" style="margin-top: 0.4rem; color: #ffb86c;">El resto (pullover, vestido, abrigo…) suma
+                un
+                4&nbsp;%. ¿Cuánto pesa eso en la pérdida?</p>
         </div>
+        <aside class="notes">
+            <p>La camisa es la primera del test que el profesor clasifica bien con P(camisa) menor que 0.9. Se eligió
+                así a propósito, para que se vean probabilidades blandas.</p>
+            <p>Los números salen del profesor del ejemplo: camisa 0.76, remera 0.20, pullover 0.03, vestido 0.005,
+                abrigo 0.001. Bolso, pantalón, bota, zapatilla y sandalia quedan prácticamente en 0.</p>
+            <p>Que el profesor confunda una camisa con una remera es información útil: son prendas de arriba, parecidas.
+                Que no la confunda con una bota también lo es. La etiqueta dura trata igual a todas las clases
+                incorrectas.</p>
+            <p>Hinton et al. lo plantean así: una etiqueta blanda da mucha más información por ejemplo que una dura. El
+                término "dark knowledge" no está en el paper: viene de las charlas de Hinton.</p>
+            <p>Un razonamiento nuestro (no está en el paper ni lo medimos): con 10 clases, la etiqueta blanda tiene solo
+                9 probabilidades "incorrectas" para aportar; con 1000 clases tiene 999, así que es de esperar que haya
+                más para transferir.</p>
+            <p>Respuesta a la pregunta: poco. Con probabilidades tan chicas (pullover 0.03, el resto menos de 0.01), el
+                alumno puede ignorarlas sin pagar casi nada en la pérdida. Para eso está la temperatura.</p>
+        </aside>
     </section>
 
-    <!-- 3. Problemas Reales -->
     <section>
-        <h3>Problemas de la Realidad y Soluciones</h3>
-        <div style="display: flex; gap: 1.5rem; margin-top: 1rem; font-size: 0.7em; text-align: left;">
-            <div style="flex: 1; background: rgba(255,85,85,0.1); padding: 0.8rem; border-radius: 0.5rem;">
-                <h4 style="color: #ff5555; margin-top: 0; margin-bottom: 0.5rem; font-size: 1.1em;">1. El "Capacity Gap"</h4>
-                <p>Destilar un profesor enorme (ResNet-152) directo a un alumno diminuto (MobileNet-V1) suele <strong>fracasar</strong>: el Alumno no tiene rango matemático para captar el modelo previo.</p>
-                <p style="margin-top: 0.8rem;"><strong style="color: #50fa7b;">Solución:</strong> <em>Teacher Assistants (TA)</em>. Se destila en pasos graduales mediante redes puente (Gigante → Mediano → Diminuto).</p>
-            </div>
-            <div style="flex: 1; background: rgba(189,147,249,0.1); padding: 0.8rem; border-radius: 0.5rem;">
-                <h4 style="color: #bd93f9; margin-top: 0; margin-bottom: 0.5rem; font-size: 1.1em;">2. KD como "Pegamento" (Ortogonalidad)</h4>
-                <p>KD es acumulable sinérgicamente con otras metodologías de compresión de bajo nivel.</p>
-                <p style="margin-top: 0.8rem;"><strong style="color: #50fa7b;">En la realidad industrial:</strong> Se aplica KD <strong>al mismo tiempo</strong> que se cuantiza (QAT) o se poda el modelo, haciendo que el Profesor guíe la degradación hacia un límite seguro.</p>
-            </div>
-        </div>
-    </section>
-
-    <!-- 4. Ejemplo: script01.py -->
-    <section>
-        <h3>Ejemplo en Código: CNN Teacher → MLP Student</h3>
-        <div style="font-size: 0.72em; text-align: left;">
-            <p style="margin-bottom: 0.8rem;">El script <code>examples/knowledge_distillation/script01.py</code> implementa Response-Based KD en Fashion MNIST:</p>
-            <div style="display: flex; gap: 1rem; margin-bottom: 0.8rem;">
-                <div style="flex: 1; background: rgba(255,255,255,0.07); padding: 0.7rem; border-radius: 0.5rem;">
-                    <p style="color: #8be9fd; margin: 0 0 0.3rem;"><strong>Configuración</strong></p>
-                    <p style="margin: 0; font-size: 0.95em;">Teacher: CNN LeNet-5 (~44K params)<br>
-                    Student: MLP pequeño (784→64→32→16→10)<br>
-                    T=4, α=0.7 para el entrenamiento con KD</p>
-                </div>
-                <div style="flex: 1; background: rgba(255,255,255,0.07); padding: 0.7rem; border-radius: 0.5rem;">
-                    <p style="color: #50fa7b; margin: 0 0 0.3rem;"><strong>Pérdida KD</strong></p>
-                    <p style="margin: 0; font-size: 0.95em;">(1−α)·CE(student, labels)<br>
-                    + α·T²·KL(softmax(s/T), softmax(t/T))<br>
-                    Factor T² compensa la escala del gradiente KL.</p>
-                </div>
-                <div style="flex: 1; background: rgba(255,255,255,0.07); padding: 0.7rem; border-radius: 0.5rem;">
-                    <p style="color: #bd93f9; margin: 0 0 0.3rem;"><strong>Análisis</strong></p>
-                    <p style="margin: 0; font-size: 0.95em;">Barrido T∈{1,2,4,8} (5 epochs c/u).<br>
-                    Dark knowledge: correlación entre patrones de error Teacher vs Student KD.</p>
-                </div>
+        <h3>Temperatura: softmax(z / T)</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <div
+                style="background: rgba(255,255,255,0.1); padding: 0.4rem; border-radius: 0.5rem; text-align: center; margin: 0 0 0.4rem; font-size: 1.1em;">
+                <code>q<sub>i</sub> = exp(z<sub>i</sub> / T) / Σ<sub>j</sub> exp(z<sub>j</sub> / T)</code>
             </div>
             <div style="text-align: center;">
-                <img src="../examples/knowledge_distillation/outputs/kd_resultados.png"
-                     style="max-height: 210px; border-radius: 0.4rem;"
-                     onerror="this.style.display='none'; this.nextElementSibling.style.display='block'">
-                <p style="display:none; color: #ffb86c; font-style: italic;">⚠️ Ejecutar <code>script01.py</code> para generar la figura</p>
+                <img src="figures/kd-temperatura.png" style="max-height: 250px; margin: 0.2rem 0;">
             </div>
-        </div>
-    </section>
-
-    <!-- 5. Ejemplo avanzado: script02.py — Feature-based KD -->
-    <section>
-        <h3>Avanzado: Feature-Based KD (FitNets)</h3>
-        <div style="font-size: 0.72em; text-align: left;">
-            <p style="margin-bottom: 0.6rem;">El script <code>examples/knowledge_distillation/script02.py</code> enseña al alumno a imitar representaciones internas del profesor, no solo sus logits finales:</p>
-            <!-- Diagrama de flujo -->
-            <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.8rem; font-size: 0.88em;">
-                <div style="background: rgba(80,250,123,0.15); border: 1px solid #50fa7b; padding: 0.5rem 0.8rem; border-radius: 0.4rem; text-align: center;">
-                    <div style="color: #50fa7b; font-weight: bold;">Teacher CNN</div>
-                    <div style="color: #ccc; font-size: 0.85em;">feat (B,16,8,8)</div>
-                    <div style="color: #aaa; font-size: 0.8em;">+ logits</div>
-                </div>
-                <div style="display: flex; flex-direction: column; align-items: center; color: #aaa; font-size: 0.85em;">
-                    <span>MSE hint</span>
-                    <span style="font-size: 1.2em;">↕</span>
-                </div>
-                <div style="background: rgba(255,184,108,0.15); border: 1px solid #ffb86c; padding: 0.5rem 0.8rem; border-radius: 0.4rem; text-align: center;">
-                    <div style="color: #ffb86c; font-weight: bold;">Projector</div>
-                    <div style="color: #ccc; font-size: 0.85em;">Linear(64→1024)</div>
-                    <div style="color: #aaa; font-size: 0.8em;">adapta dim</div>
-                </div>
-                <div style="display: flex; flex-direction: column; align-items: center; color: #aaa; font-size: 0.85em;">
-                    <span>&nbsp;</span>
-                    <span style="font-size: 1.2em;">←</span>
-                </div>
-                <div style="background: rgba(189,147,249,0.15); border: 1px solid #bd93f9; padding: 0.5rem 0.8rem; border-radius: 0.4rem; text-align: center;">
-                    <div style="color: #bd93f9; font-weight: bold;">Student MLP</div>
-                    <div style="color: #ccc; font-size: 0.85em;">hint (B,64)</div>
-                    <div style="color: #aaa; font-size: 0.8em;">+ logits</div>
-                </div>
-            </div>
-            <!-- Fórmula de pérdida -->
-            <div style="background: rgba(255,255,255,0.08); padding: 0.5rem 1rem; border-radius: 0.4rem; text-align: center; margin-bottom: 0.7rem; font-size: 0.95em;">
-                <code>Loss = (1−λ)·CE(student, labels) + λ·MSE(projector(hint_s), hint_t.detach())</code>
-            </div>
-            <div style="display: flex; gap: 1rem; margin-bottom: 0.7rem; font-size: 0.9em;">
-                <div style="flex: 1; background: rgba(255,255,255,0.06); padding: 0.5rem; border-radius: 0.4rem;">
-                    <p style="color: #50fa7b; margin: 0 0 0.2rem;"><strong>Ventaja vs response-based</strong></p>
-                    <p style="margin: 0;">Al imitar representaciones internas, el alumno aprende <em>cómo</em> resolver el problema, no solo el resultado final → mejor generalización.</p>
-                </div>
-                <div style="flex: 1; background: rgba(255,255,255,0.06); padding: 0.5rem; border-radius: 0.4rem;">
-                    <p style="color: #bd93f9; margin: 0 0 0.2rem;"><strong>Comparación en el script</strong></p>
-                    <p style="margin: 0;">Baseline MLP sin KD · KD response-based (T=4, α=0.7) · KD feature-based (λ=0.5). Mismo alumno, mismos epochs.</p>
-                </div>
-            </div>
-            <div style="text-align: center;">
-                <img src="../examples/knowledge_distillation/outputs/feature_kd_resultados.png"
-                     style="max-height: 185px; border-radius: 0.4rem;"
-                     onerror="this.style.display='none'; this.nextElementSibling.style.display='block'">
-                <p style="display:none; color: #ffb86c; font-style: italic;">⚠️ Ejecutar <code>script02.py</code> para generar la figura (script avanzado)</p>
-            </div>
-        </div>
-    </section>
-
-    <!-- 6. Cloud vs Edge -->
-    <section>
-        <h3>Resumen (Cloud vs. Edge)</h3>
-        <div style="font-size: 0.75em; text-align: left;">
-            <ul style="line-height: 1.5;">
-                <li style="margin-bottom: 0.8rem;"><strong style="color: #bd93f9;">En el Cloud (HPC):</strong> El empleo primordial del KD es unificar engranajes (<strong>Ensembles</strong>). En vez de costear 10 modelos concurrentes, se condensan abaratando el balance final de la ejecución en la granja de servidores.</li>
-                <li style="margin-bottom: 0.8rem;"><strong style="color: #50fa7b;">En la IA Embebida (Edge):</strong> Se erige como la herramienta cumbre. Exprimimos el silicio local con un <em>HW-NAS</em> para lograr compresión, y luego usamos <em>Feature-based KD</em> para inculcarle a ese pequeñísimo chip las intuiciones del modelo original de las mega-GPUs.</li>
+            <ul style="margin-top: 0.3rem;">
+                <li style="margin-bottom: 0.3rem;">z son los logits (la salida antes del softmax). T = 1 es el softmax
+                    de
+                    siempre.</li>
+                <li style="margin-bottom: 0.3rem;">Con T &gt; 1 la distribución se aplana y las clases chicas se vuelven
+                    visibles. El orden de las clases no cambia.</li>
+                <li>La misma camisa: con T = 4, camisa 0.33 y remera 0.24; con T = 8, camisa 0.21.</li>
             </ul>
         </div>
+        <aside class="notes">
+            <p>Con T = 4 aparecen remera (0.24), pullover (0.15), vestido (0.10) y abrigo (0.07): las otras prendas.
+                Bolso, pantalón y calzado quedan en 0.04 o menos. Con T muy grande, todas las clases tienden a 1/10.</p>
+            <p>La temperatura se usa solo en el entrenamiento, con el mismo T en el profesor y en el alumno. En
+                inferencia el alumno usa T = 1, o directamente el argmax de los logits, que no depende de T.</p>
+            <p>El nombre viene de la física estadística (distribución de Boltzmann): a más temperatura, los estados se
+                reparten más parejo.</p>
+        </aside>
     </section>
+
+    <section>
+        <h3>Ejercicio: softmax con temperatura</h3>
+        <div style="font-size: 0.62em; text-align: left;">
+            <p style="margin-top: 0;">Un profesor con 3 clases da los logits <strong>z = [5, 3, 1]</strong>.</p>
+            <ol style="margin-top: 0.3rem;">
+                <li style="margin-bottom: 0.3rem;">Calculen softmax(z / T) con <strong>T = 1</strong>.</li>
+                <li style="margin-bottom: 0.3rem;">Calculen softmax(z / T) con <strong>T = 4</strong>.</li>
+                <li>¿Qué le pasó a la tercera clase?</li>
+            </ol>
+            <div class="fragment"
+                style="margin-top: 0.6rem; background: rgba(80,250,123,0.1); padding: 0.5rem 0.8rem; border-radius: 0.5rem;">
+                <p style="margin: 0;">1. e<sup>5</sup>, e<sup>3</sup>, e<sup>1</sup> = 148.4, 20.1, 2.7 (suma 171.2) →
+                    <strong>0.87 / 0.12 / 0.02</strong>.
+                </p>
+            </div>
+            <div class="fragment"
+                style="margin-top: 0.4rem; background: rgba(80,250,123,0.1); padding: 0.5rem 0.8rem; border-radius: 0.5rem;">
+                <p style="margin: 0;">2. e<sup>1.25</sup>, e<sup>0.75</sup>, e<sup>0.25</sup> = 3.49, 2.12, 1.28 (suma
+                    6.89) →
+                    <strong>0.51 / 0.31 / 0.19</strong>.
+                </p>
+            </div>
+            <div class="fragment"
+                style="margin-top: 0.4rem; background: rgba(255,184,108,0.1); padding: 0.5rem 0.8rem; border-radius: 0.5rem;">
+                <p style="margin: 0;">3. Pasó de 0.02 a 0.19: ahora pesa en la pérdida. El orden es el mismo; solo se
+                    achicaron las distancias.</p>
+            </div>
+        </div>
+        <aside class="notes">
+            <p>Dos o tres minutos, que cada uno lo calcule antes de mostrar las respuestas.</p>
+            <p>Atajo: el softmax solo depende de las diferencias entre logits. Con T = 1, cada clase es e<sup>2</sup> ≈
+                7.4 veces la siguiente; con T = 4, las diferencias de 2 pasan a 0.5 y cada clase es e<sup>0.5</sup> ≈
+                1.65 veces la siguiente (0.51 / 0.31 ≈ 0.31 / 0.19 ≈ 1.65).</p>
+            <p>Con T = 4 el profesor sigue diciendo que la primera clase es la más probable, pero ahora también dice,
+                con un peso visible, que la segunda se parece más que la tercera.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>La pérdida de KD</h3>
+        <div style="font-size: 0.62em; text-align: left;">
+            <div style="text-align: center;">
+                <img src="figures/kd-perdida.png" style="max-height: 250px; margin: 0 0 0.2rem;">
+            </div>
+            <div
+                style="background: rgba(255,255,255,0.1); padding: 0.4rem; border-radius: 0.5rem; text-align: center; margin: 0.3rem 0; font-size: 0.86em; white-space: nowrap;">
+                <code>L = (1 − α) · CE(softmax(z<sub>a</sub>), y) + α · T<sup>2</sup> · KL(softmax(z<sub>p</sub>/T) ‖ softmax(z<sub>a</sub>/T))</code>
+            </div>
+            <ul style="margin-top: 0.3rem;">
+                <li style="margin-bottom: 0.25rem;"><strong style="color: #ff79c6;">CE</strong>: la pérdida de siempre,
+                    contra la
+                    etiqueta y con T = 1.</li>
+                <li style="margin-bottom: 0.25rem;"><strong style="color: #ffb86c;">KL</strong>: cuánto se aleja la
+                    distribución
+                    del alumno (z<sub>a</sub>) de la del profesor (z<sub>p</sub>), las dos con la misma T.</li>
+                <li><strong>α</strong> reparte el peso entre las dos. El profesor está congelado: solo se evalúa. En
+                    <code>script01.py</code>, T = 4 y α = 0.7; en <code>script02.py</code> vamos a ver que conviene
+                    cambiarlas.
+                </li>
+            </ul>
+        </div>
+        <aside class="notes">
+            <p>KL es la divergencia de Kullback-Leibler: Σ p<sub>i</sub> · log(p<sub>i</sub> / q<sub>i</sub>), cero si
+                las dos distribuciones son iguales. Minimizar KL contra el profesor es lo mismo que minimizar la
+                entropía cruzada contra sus etiquetas blandas: difieren en la entropía del profesor, que es constante.
+            </p>
+            <p>Casos extremos: con α = 0 es el entrenamiento de siempre; con α = 1 el alumno no ve las etiquetas y solo
+                imita al profesor. Ese caso sirve para entrenar sin etiquetas; lo vemos más adelante.</p>
+            <p>α = 0.7 da más peso al profesor, en línea con Hinton et al., que obtuvieron los mejores resultados con un
+                peso bastante menor en la CE.</p>
+            <p>En PyTorch es una línea:
+                <code>F.kl_div(F.log_softmax(z_a / T, dim=1), F.softmax(z_p / T, dim=1), reduction="batchmean") * T**2</code>.
+                Está en <code>kd_utils.py</code> (<code>perdida_kd</code>).</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>¿Por qué T<sup>2</sup>?</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;">Dividir los logits por T achica el gradiente del término blando, aproximadamente
+                como
+                1/T<sup>2</sup>. Multiplicar por T<sup>2</sup> lo compensa:</p>
+            <div style="text-align: center;">
+                <img src="figures/kd-t2.png" style="max-height: 300px; margin: 0.2rem 0;">
+            </div>
+            <p>Con T<sup>2</sup>, el peso del término blando frente a la CE casi no depende de T (a partir de T ≈ 3): se
+                puede
+                cambiar T sin reajustar α.</p>
+        </div>
+        <aside class="notes">
+            <p>La cuenta (Hinton et al., 2015): el gradiente de la KL respecto del logit i del alumno es (q<sub>i</sub>
+                − p<sub>i</sub>) / T. Para T grande y logits de media cero, se aproxima a (z<sub>a,i</sub> −
+                z<sub>p,i</sub>) / (N · T<sup>2</sup>), con N clases.</p>
+            <p>Esa aproximación dice algo más: a temperatura alta, KD equivale a copiar los logits del profesor con un
+                error cuadrático. Es lo que hacían Ba y Caruana (2014), que entrenaban redes poco profundas para copiar
+                los logits de una profunda.</p>
+            <p>La figura es una simulación: un alumno cuyos logits son los del profesor más ruido, 200 sorteos. Sin
+                T<sup>2</sup> (rosa), con T = 10 el gradiente es unas 80 veces más chico que con T = 1. Con
+                T<sup>2</sup> (verde) sube entre T = 1 y T = 3 (de 0.37 a 0.52) y después baja muy poco (0.46 con T =
+                10).</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Qué cuesta KD</h3>
+        <div style="font-size: 0.62em; text-align: left;">
+            <div style="display: flex; gap: 1rem;">
+                <div style="flex: 1; background: rgba(255,184,108,0.1); padding: 0.7rem; border-radius: 0.5rem;">
+                    <p style="margin: 0 0 0.3rem;"><strong style="color: #ffb86c;">Al entrenar</strong></p>
+                    <ul style="margin: 0;">
+                        <li style="margin-bottom: 0.3rem;">Un profesor entrenado, una sola vez: en Fashion MNIST, 186 s
+                            de CPU; en
+                            CIFAR-100, unos 40 min de GPU.</li>
+                        <li style="margin-bottom: 0.3rem;">Un forward del profesor por cada imagen: en cada paso, o una
+                            sola vez
+                            si se guardan sus logits (en Fashion MNIST, 9.9 s para las 60&nbsp;000 del train).</li>
+                        <li>Guardar los logits solo sirve si la imagen es siempre la misma: <strong>sin data
+                                augmentation</strong>.</li>
+                    </ul>
+                </div>
+                <div style="flex: 1; background: rgba(80,250,123,0.1); padding: 0.7rem; border-radius: 0.5rem;">
+                    <p style="margin: 0 0 0.3rem;"><strong style="color: #50fa7b;">En el dispositivo</strong></p>
+                    <ul style="margin: 0;">
+                        <li style="margin-bottom: 0.3rem;">Nada: se despliega solo el alumno.</li>
+                        <li>Misma arquitectura, misma memoria, misma latencia que el alumno entrenado sin KD.</li>
+                    </ul>
+                </div>
+            </div>
+            <p class="fragment" style="margin-top: 0.8rem;">Con los logits guardados, un entrenamiento con KD tarda casi
+                lo
+                mismo que sin KD (CNN chica: 33&nbsp;s con KD y 37&nbsp;s sin KD). Con el profesor en cada paso, en los
+                ejemplos de
+                Fashion MNIST, <strong>entre 3.3 y 3.8 veces más</strong> tiempo. En CIFAR-100 el profesor es mucho más
+                grande: cada forward suyo hace <strong>44 veces</strong> las cuentas de uno de la ResNet-8.</p>
+        </div>
+        <aside class="notes">
+            <p>Por qué la augmentation impide guardar los logits: con recortes, giros o ruido, el alumno ve en cada
+                época una versión distinta de la imagen, y el profesor tiene que opinar sobre esa misma versión. En
+                <code>script01.py</code> no hay augmentation, así que los logits del profesor se calculan una sola vez
+                para todo el train.</p>
+            <p>Beyer et al. (2022) muestran que, con augmentation, precalcular las salidas del profesor (un profesor
+                "fijo") da alumnos que generalizan mal: el profesor tiene que ver la misma vista que el alumno.</p>
+            <p>Que la CNN chica tarde menos con KD (33 s contra 37 s) tiene que ser ruido de medición: con KD cada paso
+                hace un poco más de cuentas, no menos. En el MLP, que hace muy pocas cuentas por paso, el costo extra se
+                nota más: 15 s con KD contra 11 s sin KD.</p>
+            <p>Los tiempos son en CPU, en una notebook (16 hilos). El profesor de Fashion MNIST es chico; con un
+                profesor grande (o un LLM), su forward en cada paso puede ser lo más caro de todo el entrenamiento, y
+                además tiene que caber en la memoria de la máquina que entrena.</p>
+        </aside>
+    </section>
+
+    <!-- ===================== SCRIPT01: KD POR SALIDAS EN FASHION MNIST ===================== -->
+
+    <section>
+        <h3>script01.py: en Fashion MNIST, KD no ganó</h3>
+        <div style="font-size: 0.6em; text-align: left;">
+            <p style="margin-top: 0;"><span style="color: #bd93f9;">Profesor</span>: una CNN de 3 convs y 2 densas
+                (91.54&nbsp;%).
+                <span style="color: #50fa7b;">Alumnos</span>: un MLP y una CNN chica (8, 16 y 32 canales). Cada alumno
+                sin KD y
+                con KD (T = 4, α = 0.7): mismas 10 épocas, optimizador y datos; 3 semillas.
+            </p>
+            <div style="text-align: center;">
+                <img src="figures/kd-salidas.png" style="max-height: 250px; margin: 0.2rem 0;">
+            </div>
+            <p style="margin: 0.2rem 0;">CNN chica: 88.09 → 88.07&nbsp;%; MLP: 86.43 → 86.51&nbsp;%. Las dos diferencias
+                son mucho
+                menores que el desvío entre semillas (de 0.2 a 0.5): dentro del ruido. Tampoco con el 10&nbsp;% de los
+                datos ni
+                con otras T.</p>
+            <p class="fragment" style="margin-top: 0.4rem; color: #ffb86c;">Fashion MNIST es un problema fácil: 10
+                clases, y el
+                alumno queda a 3-5 puntos del profesor. Para ver algo representativo de KD hace falta uno más difícil.
+            </p>
+            <p style="margin: 0.4rem 0 0; font-size: 0.9em; color: #ccc;"><code>uv run python script01.py</code>: unos
+                17 minutos
+                en CPU, pre-corrido.</p>
+        </div>
+        <aside class="notes">
+            <p>Por qué 3 semillas: las diferencias que buscamos son de décimas, y entre semillas la accuracy ya varía
+                eso o más. El MLP sin KD da 85.84, 86.64 y 86.81&nbsp;% según la semilla. Eligiendo una semilla de cada
+                lado se podría "mostrar" que KD mejora el MLP en un punto (86.89&nbsp;% con KD contra 85.84&nbsp;% sin
+                KD) o que lo empeora en medio punto. Por eso se reporta media&nbsp;±&nbsp;desvío. Las semillas son las
+                mismas con y sin KD: los dos parten de la misma inicialización y ven los batches en el mismo orden.</p>
+            <p>El script hace además tres cosas que ya no mostramos en diapos (están en el log,
+                <code>outputs/kd_log_script01.txt</code>):</p>
+            <ul>
+                <li>Barrido de T ∈ {1, 2, 4, 8}: T = 1 y 2 dan más que T = 8 en los dos alumnos, pero son la mejor y la
+                    peor de cuatro opciones elegidas después de mirar: es una pista, no una prueba.</li>
+                <li>Con el 10&nbsp;% del train (6&nbsp;000 imágenes, 30 épocas): MLP +0.8 y CNN chica −0.3, los dos
+                    dentro del ruido.</li>
+                <li>Confusiones: con KD, los errores del MLP se parecen más a los del profesor (correlación 0.83 → 0.91,
+                    en una semilla). KD sí transfiere algo, cómo se equivoca el profesor, aunque acá no se tradujo en
+                    más accuracy.</li>
+            </ul>
+            <p>Los logits del profesor se calculan una sola vez (no hay data augmentation). El profesor se guarda en
+                <code>models/</code> y lo reusa <code>script03.py</code>. Los tests:
+                <code>uv run --with pytest python -m pytest tests -q</code>.</p>
+        </aside>
+    </section>
+
+    <!-- ===================== SCRIPT02: KD POR SALIDAS EN CIFAR-100 ===================== -->
+
+    <section>
+        <h3>script02.py: un modelo grande achicado mucho</h3>
+        <div style="font-size: 0.6em; text-align: left;">
+            <p style="margin-top: 0;">CIFAR-100: imágenes de 32 × 32 en <strong>100 clases</strong>, 50&nbsp;000 de
+                entrenamiento.</p>
+            <ul style="margin-top: 0.2rem;">
+                <li style="margin-bottom: 0.3rem;"><strong style="color: #bd93f9;">Profesor</strong>: una ResNet-18,
+                    entrenada
+                    una vez con las 50&nbsp;000 imágenes.</li>
+                <li style="margin-bottom: 0.3rem;"><strong style="color: #50fa7b;">Alumnos</strong>: cuatro redes de 40
+                    a 370 veces
+                    menos parámetros (dos ResNet chicas y dos CNN de 3 convs).</li>
+                <li style="margin-bottom: 0.3rem;">Cada alumno con <strong>CE</strong> y con <strong>KD</strong>, con
+                    las 50&nbsp;000
+                    imágenes y con <strong>5&nbsp;000</strong> (50 por clase, las mismas en CE y KD).</li>
+                <li>Todas las variantes, el mismo número de pasos (60 épocas de las 50&nbsp;000), SGD y data
+                    augmentation
+                    (recorte y espejado). En KD el profesor ve la misma imagen aumentada que el alumno. 3 semillas.</li>
+            </ul>
+            <div
+                style="margin-top: 0.6rem; background: rgba(255,255,255,0.05); padding: 0.6rem 1rem; border-radius: 0.5rem;">
+                <p style="margin: 0;"><code>uv run python script02.py --evaluar</code> &nbsp;evalúa los modelos ya
+                    entrenados de
+                    <code>entrenados/</code> (minutos en CPU).
+                </p>
+                <p style="margin: 0.3rem 0 0;"><code>uv run python script02.py</code> &nbsp;lo entrena todo: horas en
+                    una GPU (unas
+                    2 horas y media con tres corridas a la vez), <strong>días en CPU</strong>. Está pre-corrido; quien
+                    lo quiera correr, que se arregle para llegar al
+                    final (se puede cortar y retomar, y correr de a una corrida).</p>
+            </div>
+        </div>
+        <aside class="notes">
+            <p>El caso que buscábamos: un modelo grande y bueno, y un modelo chico, del tamaño que entra en un
+                microcontrolador, entrenado de dos formas. CIFAR-100 es el mismo dataset del TP, pero este ejemplo es
+                independiente del TP: el profesor y los alumnos son otros.</p>
+            <p>Con 5&nbsp;000 imágenes, cada variante hace 600 épocas sobre esas imágenes: el mismo número de pasos que
+                con las 50&nbsp;000. Así ninguna variante entrena más que otra.</p>
+            <p>El profesor en cada paso es lo que hace lento a KD acá: su forward hace 44 veces las cuentas del forward
+                de la ResNet-8. Y no se pueden guardar sus logits, porque con data augmentation la imagen cambia en cada
+                paso.</p>
+            <p>En <code>entrenados/</code> están el profesor (45 MB) y la semilla 0 de cada alumno y variante. Los
+                resultados de las tres semillas están en <code>outputs/kd_cifar100.json</code>; las figuras salen de
+                ahí.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>script02.py: profesor y alumnos</h3>
+        <div style="font-size: 0.58em;">
+            <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                <colgroup>
+                    <col style="width: 19%;">
+                    <col style="width: 15%;">
+                    <col style="width: 15%;">
+                    <col style="width: 17%;">
+                    <col style="width: 17%;">
+                    <col style="width: 17%;">
+                </colgroup>
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="text-align: left; padding: 0.3rem;">Modelo</th>
+                        <th style="text-align: right; padding: 0.3rem;">Parámetros</th>
+                        <th style="text-align: right; padding: 0.3rem;">MACs</th>
+                        <th style="text-align: right; padding: 0.3rem; white-space: nowrap;">Veces más chico</th>
+                        <th style="text-align: right; padding: 0.3rem; white-space: nowrap;">CE, 50&nbsp;000</th>
+                        <th style="text-align: right; padding: 0.3rem; white-space: nowrap;">CE, 5&nbsp;000</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 0.3rem;"><span style="color: #bd93f9;">ResNet-18</span></td>
+                        <td style="text-align: right; padding: 0.3rem;">11.2&nbsp;M</td>
+                        <td style="text-align: right; padding: 0.3rem;">555&nbsp;M</td>
+                        <td style="text-align: right; padding: 0.3rem;">—</td>
+                        <td style="text-align: right; padding: 0.3rem;">79.37&nbsp;%</td>
+                        <td style="text-align: right; padding: 0.3rem;">—</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><span style="color: #50fa7b;">ResNet-20</span></td>
+                        <td style="text-align: right; padding: 0.3rem;">278&nbsp;k</td>
+                        <td style="text-align: right; padding: 0.3rem;">40.8&nbsp;M</td>
+                        <td style="text-align: right; padding: 0.3rem;">40 / 14</td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">
+                            66.74&nbsp;±&nbsp;0.61&nbsp;%</td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">
+                            35.59&nbsp;±&nbsp;0.46&nbsp;%</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><span style="color: #50fa7b;">ResNet-8</span></td>
+                        <td style="text-align: right; padding: 0.3rem;">84&nbsp;k</td>
+                        <td style="text-align: right; padding: 0.3rem;">12.5&nbsp;M</td>
+                        <td style="text-align: right; padding: 0.3rem;">134 / 44</td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">
+                            57.24&nbsp;±&nbsp;0.21&nbsp;%</td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">
+                            32.91&nbsp;±&nbsp;0.47&nbsp;%</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><span style="color: #50fa7b;">CNN 32-64-128</span></td>
+                        <td style="text-align: right; padding: 0.3rem;">106&nbsp;k</td>
+                        <td style="text-align: right; padding: 0.3rem;">10.3&nbsp;M</td>
+                        <td style="text-align: right; padding: 0.3rem;">105 / 54</td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">
+                            55.93&nbsp;±&nbsp;0.31&nbsp;%</td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">
+                            35.72&nbsp;±&nbsp;0.35&nbsp;%</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><span style="color: #50fa7b;">CNN 16-32-64</span></td>
+                        <td style="text-align: right; padding: 0.3rem;">30&nbsp;k</td>
+                        <td style="text-align: right; padding: 0.3rem;">2.8&nbsp;M</td>
+                        <td style="text-align: right; padding: 0.3rem;">372 / 198</td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">
+                            46.47&nbsp;±&nbsp;0.24&nbsp;%</td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">
+                            32.88&nbsp;±&nbsp;0.36&nbsp;%</td>
+                    </tr>
+                </tbody>
+            </table>
+            <p style="margin: 0.4rem 0 0; text-align: left; font-size: 0.9em; color: #ccc;">Veces más chico que el
+                profesor:
+                parámetros / MACs. Accuracy de test sin KD: media&nbsp;±&nbsp;desvío entre 3 semillas.</p>
+            <p style="margin-top: 0.6rem; text-align: left; color: #ffb86c;">Ahora el alumno queda entre 13 y 33 puntos
+                debajo del profesor, y con 5&nbsp;000 imágenes pierde otros 14 a 31. ¿Dónde esperan que ayude más KD?
+            </p>
+        </div>
+        <aside class="notes">
+            <p>Comparar con Fashion MNIST: allá el alumno quedaba a 3-5 puntos del profesor; acá hay mucho más para
+                recuperar.</p>
+            <p>La ResNet-20 es la de He et al. (2016) para CIFAR; la ResNet-8 es la misma con un bloque por etapa. Las
+                CNN son tres convs 3 × 3, cada una con BN, ReLU y max pool, y al final un promedio global y una densa.
+                Todas terminan en 100 salidas.</p>
+            <p>Con 5&nbsp;000 imágenes, 50 por clase, los alumnos sobreajustan: ven cada imagen 600 veces.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>script02.py: con pocos datos</h3>
+        <img src="figures/kd-cifar100_pocos.png" style="max-height: 290px; margin: 0;">
+        <div style="font-size: 0.6em; text-align: left;">
+            <p style="margin: 0.3rem 0 0;">Con 5&nbsp;000 imágenes, KD con T = 4 y α = 0.9 le gana a CE en los cuatro
+                alumnos, por
+                +7.5, +6.7, +6.4 y +2.9 puntos. En cada alumno, las 3 semillas de KD quedan arriba de las 3 de CE.</p>
+            <p class="fragment" style="margin-top: 0.4rem; color: #ffb86c;">Las mismas 5&nbsp;000 imágenes, sin ninguna
+                extra: lo que
+                ayuda son las etiquetas blandas del profesor, que vio las 50&nbsp;000.</p>
+        </div>
+        <aside class="notes">
+            <p>Cada barra es la diferencia KD − CE, comparando cada semilla de KD con la misma semilla de CE (parten de
+                los mismos pesos y ven los batches en el mismo orden). Puntos: cada semilla.</p>
+            <p>Accuracy (media de 3 semillas), CE → KD: ResNet-20 35.6 → 43.1&nbsp;%; ResNet-8 32.9 → 39.6&nbsp;%; CNN
+                32-64-128 35.7 → 42.1&nbsp;%; CNN 16-32-64 32.9 → 35.8&nbsp;%.</p>
+            <p>T = 4 y α = 0.9 se fijaron antes de correr: son los valores habituales en CIFAR-100. No se eligieron
+                mirando estos resultados.</p>
+            <p>Es el experimento de Hinton et al. (2015) con el 3&nbsp;% de los datos de voz: con etiquetas duras el
+                modelo sobreajustó (44.5&nbsp;%), con las blandas del profesor llegó a 57.0&nbsp;%. Las etiquetas
+                blandas funcionan como regularizador: cada imagen trae información sobre las 100 clases, no solo sobre
+                la correcta.</p>
+            <p>El alumno más chico es el que menos gana: le falta capacidad para aprovechar lo que le enseña el
+                profesor.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>script02.py: con todos los datos</h3>
+        <img src="figures/kd-cifar100_todos.png" style="max-height: 290px; margin: 0;">
+        <div style="font-size: 0.6em; text-align: left;">
+            <p style="margin: 0.3rem 0 0;">Con las 50&nbsp;000 imágenes, los mismos <span style="color: #ff79c6;">T = 4
+                    y α =
+                    0.9</span> le hacen <strong>perder</strong> accuracy a los tres alumnos más chicos (hasta −4.9
+                puntos). Con
+                <span style="color: #50fa7b;">T = 2 y α = 0.5</span>, KD gana en promedio en los cuatro, pero poco: de
+                +0.5 a +0.8 puntos, del orden del desvío entre semillas.
+            </p>
+            <p class="fragment" style="margin-top: 0.4rem; color: #ffb86c;">Con todos los datos, lo que el profesor
+                agrega es poco, y
+                a un alumno chico le cuesta imitarlo: conviene que lo imite menos (α más bajo) y una T más baja.</p>
+        </div>
+        <aside class="notes">
+            <p>Accuracy (media de 3 semillas): ResNet-20 CE 66.7&nbsp;%, KD T = 4 67.0&nbsp;%, KD T = 2 67.5&nbsp;%;
+                ResNet-8 57.2, 53.0 y 57.8&nbsp;%; CNN 32-64-128 55.9, 52.4 y 56.6&nbsp;%; CNN 16-32-64 46.5, 41.6 y
+                47.1&nbsp;%.</p>
+            <p>Con T = 2 y α = 0.5, las 3 semillas de KD quedan arriba de las 3 de CE solo en uno de los cuatro alumnos
+                (CNN 32-64-128). Diferencias de medio punto están cerca del desvío entre semillas (0.2 a 0.9): por eso
+                la confirmamos con semillas nuevas (siguiente diapo).</p>
+            <p>Es la brecha de capacidad de Cho y Hariharan (2019): un alumno mucho más chico no puede seguir al
+                profesor, e imitarlo de más le quita lo que aprende de las etiquetas. La ResNet-20, el alumno más
+                grande, es el único que no pierde con T = 4 y α = 0.9 (+0.3, dentro del ruido).</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Estas T y α valen para este caso</h3>
+        <div style="font-size: 0.62em; text-align: left;">
+            <ul style="margin-top: 0;">
+                <li style="margin-bottom: 0.4rem;">Con pocos datos, T = 4 y α = 0.9 se fijaron <strong>antes</strong> de
+                    correr
+                    (los habituales en CIFAR-100).</li>
+                <li style="margin-bottom: 0.4rem;">Con todos los datos, T = 2 y α = 0.5 salieron de <strong>probar
+                        varias</strong>
+                    (T = 1, 2 y 4 con α = 0.5, además de T = 4 con α = 0.9) y quedarse con la mejor. Elegir la mejor
+                    después
+                    de mirar infla la ganancia: la volvimos a correr con <strong>tres semillas nuevas</strong> y se
+                    repitió.</li>
+                <li>En otro problema, con otro alumno, otros datos u otro entrenamiento, las que funcionan pueden ser
+                    otras.
+                    Acá cambiaron entre pocos y todos los datos con el mismo profesor y los mismos alumnos.</li>
+            </ul>
+            <div
+                style="margin-top: 0.6rem; background: rgba(255,255,255,0.08); padding: 0.5rem 0.8rem; border-radius: 0.5rem;">
+                <strong>La receta, no los números</strong>: elegir T y α con datos de validación, comparar contra el
+                mismo
+                entrenamiento sin KD, con varias semillas, y confirmar con semillas nuevas.
+            </div>
+        </div>
+        <aside class="notes">
+            <p>El barrido y la confirmación se hicieron aparte, antes de este script: el script corre solo las dos
+                configuraciones que mostramos. Con las semillas nuevas, T = 2 y α = 0.5 volvió a ganar en los cuatro
+                alumnos, de nuevo por menos de un punto en tres de ellos.</p>
+            <p>También probamos entrenar más largo, 200 épocas en lugar de 60, porque Beyer et al. (2022) dicen que KD
+                necesita entrenamientos largos. Con 200 épocas CE sube unos 3 puntos, y T = 4 con α = 0.9 sigue
+                perdiendo lo mismo: acá el problema no era la duración.</p>
+            <p>Por prolijidad: nosotros elegimos con el test, porque es un ejemplo de clase y lo dijimos. En un trabajo
+                real, T y α se eligen con un conjunto de validación separado del test, como en el TP.</p>
+        </aside>
+    </section>
+
+    <!-- ===================== KD POR ACTIVACIONES ===================== -->
+
+    <section>
+        <h3>KD por activaciones: hint layers</h3>
+        <div style="font-size: 0.62em; text-align: left;">
+            <p style="margin-top: 0;">El alumno imita una capa intermedia del profesor, la <em>pista</em> (hint), además
+                de
+                las salidas: FitNets (<a href="https://arxiv.org/abs/1412.6550" target="_blank" rel="noopener">Romero et
+                    al.,
+                    2015</a>).</p>
+            <div style="text-align: center;">
+                <img src="figures/kd-hint.png" style="max-height: 260px; margin: 0.2rem 0;">
+            </div>
+            <div
+                style="background: rgba(255,255,255,0.1); padding: 0.4rem; border-radius: 0.5rem; text-align: center; margin: 0.3rem 0; font-size: 1.05em;">
+                <code>L = CE + β · MSE(proyector(h<sub>alumno</sub>), h<sub>profesor</sub>)</code>
+            </div>
+            <p style="margin: 0.3rem 0 0;">En el ejemplo, conv2: el profesor tiene 64 canales de 14 × 14 y el alumno, 16
+                canales
+                de 14 × 14. Mismo alto y ancho, distinta cantidad de canales.</p>
+        </div>
+        <aside class="notes">
+            <p>Las salidas son 10 números por imagen; la conv2 del profesor son 64 · 14 · 14 = 12&nbsp;544. La idea es
+                guiar también el "cómo", no solo el resultado.</p>
+            <p>El FitNets original entrena en dos etapas: primero el alumno hasta la capa guiada, solo con la MSE;
+                después la red completa con KD por salidas. En el ejemplo es una sola etapa, para que todas las
+                variantes tengan las mismas épocas.</p>
+            <p>El alumno y el profesor tienen el mismo pooling a propósito, para que una capa intermedia tenga el mismo
+                alto y ancho.</p>
+            <p>En el script, la MSE es relativa: se divide por la energía media de la activación del profesor, para que
+                β no dependa de la escala de la capa. β = 1.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>El proyector</h3>
+        <div style="font-size: 0.62em; text-align: left;">
+            <p style="margin-top: 0;">Para restar dos activaciones tienen que tener la misma forma. Una conv 1×1 lleva
+                los 16
+                canales del alumno a 64:</p>
+            <div
+                style="display: flex; justify-content: center; align-items: center; gap: 0.5rem; margin: 0.6rem 0; font-size: 0.9em;">
+                <div
+                    style="background: rgba(80,250,123,0.15); border: 1px solid #50fa7b; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 6rem;">
+                    <div style="color: #50fa7b; font-weight: bold;">conv2 alumno</div>
+                    <div style="font-size: 0.85em; color: #ccc;">16 × 14 × 14</div>
+                </div>
+                <div style="color: #aaa; font-size: 1.4em;">→</div>
+                <div
+                    style="background: rgba(255,184,108,0.15); border: 1px solid #ffb86c; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 6rem;">
+                    <div style="color: #ffb86c; font-weight: bold;">Proyector 1×1</div>
+                    <div style="font-size: 0.85em; color: #ccc;">16&nbsp;→&nbsp;64</div>
+                </div>
+                <div style="color: #aaa; font-size: 1.4em;">→</div>
+                <div
+                    style="background: rgba(255,255,255,0.08); border: 1px solid #aaa; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 6rem;">
+                    <div style="font-weight: bold;">MSE</div>
+                    <div style="font-size: 0.85em; color: #ccc;">64 × 14 × 14</div>
+                </div>
+                <div style="color: #aaa; font-size: 1.4em;">←</div>
+                <div
+                    style="background: rgba(189,147,249,0.15); border: 1px solid #bd93f9; padding: 0.4rem 0.6rem; border-radius: 0.4rem; text-align: center; min-width: 6rem;">
+                    <div style="color: #bd93f9; font-weight: bold;">conv2 profesor</div>
+                    <div style="font-size: 0.85em; color: #ccc;">64 × 14 × 14</div>
+                </div>
+            </div>
+            <ul>
+                <li style="margin-bottom: 0.3rem;">16 · 64 pesos + 64 bias = <strong>1&nbsp;088 parámetros</strong>, que
+                    se
+                    entrenan junto con el alumno.</li>
+                <li style="margin-bottom: 0.3rem;">Solo existe durante el entrenamiento: <strong>no se
+                        despliega</strong>. El
+                    alumno final tiene 8&nbsp;778 parámetros, con o sin KD.</li>
+                <li>Si el alto y el ancho tampoco coinciden, hay que elegir otras capas o usar un proyector que también
+                    ajuste el
+                    tamaño, como el regresor convolucional de FitNets.</li>
+            </ul>
+            <p class="fragment" style="margin-top: 0.5rem; color: #ffb86c;">¿Qué pasaría con un proyector muy grande, de
+                varias
+                capas?</p>
+        </div>
+        <aside class="notes">
+            <p>El proyector es parte de la pérdida, no del modelo. Por eso la tabla de tamaños del alumno no cambia.</p>
+            <p>Respuesta a la pregunta: un proyector muy capaz podría aprender él solo a parecerse al profesor,
+                partiendo de casi cualquier activación del alumno. La pérdida bajaría sin que el alumno cambie lo que
+                calcula. Un proyector chico (una 1×1, lineal) obliga a que la información ya esté en la activación del
+                alumno.</p>
+            <p>FitNets usa un regresor convolucional en lugar de uno denso justamente para que tenga menos parámetros.
+            </p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Attention transfer: mapas sin proyector</h3>
+        <div style="font-size: 0.62em; text-align: left;">
+            <p style="margin-top: 0;"><a href="https://arxiv.org/abs/1612.03928" target="_blank"
+                    rel="noopener">Zagoruyko y
+                    Komodakis, 2017</a>: en lugar de la activación entera, comparar un mapa de "atención" que dice
+                cuánto se activa
+                cada posición.</p>
+            <div
+                style="background: rgba(255,255,255,0.1); padding: 0.4rem; border-radius: 0.5rem; text-align: center; margin: 0.4rem 0; font-size: 1.05em;">
+                <code>A(h)[x, y] = Σ<sub>c</sub> h<sub>c</sub>[x, y]<sup>2</sup></code>, normalizado para que
+                <code>‖A‖ = 1</code>
+            </div>
+            <div
+                style="display: flex; justify-content: center; align-items: center; gap: 0.5rem; margin: 0.6rem 0; font-size: 0.9em;">
+                <div style="text-align: center;">
+                    <div
+                        style="background: rgba(189,147,249,0.15); border: 1px solid #bd93f9; padding: 0.3rem 0.6rem; border-radius: 0.4rem; margin-bottom: 0.3rem;">
+                        profesor: 64 × 14 × 14</div>
+                    <div
+                        style="background: rgba(80,250,123,0.15); border: 1px solid #50fa7b; padding: 0.3rem 0.6rem; border-radius: 0.4rem;">
+                        alumno: 16 × 14 × 14</div>
+                </div>
+                <div style="color: #aaa; font-size: 1.2em;">→ Σ<sub>c</sub> h<sub>c</sub><sup>2</sup> →</div>
+                <div style="text-align: center;">
+                    <div
+                        style="background: rgba(189,147,249,0.15); border: 1px solid #bd93f9; padding: 0.3rem 0.6rem; border-radius: 0.4rem; margin-bottom: 0.3rem;">
+                        mapa 14 × 14</div>
+                    <div
+                        style="background: rgba(80,250,123,0.15); border: 1px solid #50fa7b; padding: 0.3rem 0.6rem; border-radius: 0.4rem;">
+                        mapa 14 × 14</div>
+                </div>
+                <div style="color: #aaa; font-size: 1.2em;">→ comparar</div>
+            </div>
+            <ul>
+                <li style="margin-bottom: 0.3rem;">Sumar sobre los canales borra la cantidad de canales: no hace falta
+                    proyector ni parámetros extra. Solo tiene que coincidir el alto y el ancho (o se interpolan los
+                    mapas).</li>
+                <li>La pérdida es la distancia entre los dos mapas normalizados, con un peso β, sumada a la CE.</li>
+            </ul>
+            <p class="fragment" style="margin-top: 0.5rem; color: #ffb86c;">¿Qué información se pierde al sumar sobre
+                los
+                canales?</p>
+        </div>
+        <aside class="notes">
+            <p>Respuesta: qué canal se activa, es decir, qué patrón detecta la capa. El mapa dice dónde "mira" la capa,
+                no qué ve ahí. Es una restricción más débil que la de FitNets, y por eso no necesita proyector.</p>
+            <p>En <code>script03.py</code> el mapa no se usa para entrenar: se usa para medir cuánto se parece el alumno
+                al profesor, con el coseno entre los dos mapas (1 = iguales). Como no depende de los canales, sirve
+                también para el alumno entrenado sin KD, que no tiene proyector. El script usa la media sobre canales de
+                ReLU(h)<sup>2</sup>; después de normalizar, la suma y la media dan el mismo mapa.</p>
+        </aside>
+    </section>
+
+    <!-- ===================== SCRIPT02: FITNETS ===================== -->
+
+    <section>
+        <h3>script03.py: KD por activaciones</h3>
+        <div style="font-size: 0.62em; text-align: left;">
+            <ul style="margin-top: 0;">
+                <li style="margin-bottom: 0.3rem;">El mismo profesor de <code>script01.py</code> (91.54&nbsp;%) y la
+                    misma CNN
+                    chica de alumno.</li>
+                <li style="margin-bottom: 0.3rem;">Hint en conv2, con el proyector 1×1 de 16 a 64 canales.</li>
+                <li style="margin-bottom: 0.3rem;">Cuatro variantes, con las mismas 10 épocas y 3 semillas:
+                    <span style="color: #8be9fd;">sin KD</span>, <span style="color: #50fa7b;">KD por salidas</span>,
+                    <span style="color: #ff79c6;">KD por activaciones</span> (CE + β · MSE) y
+                    <span style="color: #ffb86c;">salidas + activaciones</span>.
+                </li>
+                <li>Mide el parecido del mapa de atención del alumno con el del profesor en conv2 (coseno medio sobre el
+                    test).</li>
+            </ul>
+            <div
+                style="margin-top: 0.8rem; background: rgba(255,255,255,0.05); padding: 0.7rem 1rem; border-radius: 0.5rem;">
+                <p style="margin: 0;">
+                    <code>cd examples/knowledge_distillation &amp;&amp; uv run python script03.py</code></p>
+                <p style="margin: 0.4rem 0 0;">Avanzado: unos 22 minutos en CPU; está pre-corrido. El profesor se
+                    calcula en cada
+                    paso, así que cada entrenamiento con KD tarda de 3 a 4 veces más que sin KD.</p>
+            </div>
+        </div>
+        <aside class="notes">
+            <p>¿Por qué no guardar las activaciones del profesor, como los logits en <code>script01.py</code>? Son 64 ·
+                14 · 14 = 12&nbsp;544 valores por imagen: para las 60&nbsp;000 del train, unos 3 GB en float32. Los
+                logits eran 10 por imagen.</p>
+            <p>Acá la variante "KD por salidas" también calcula el profesor en cada paso: por eso tarda 121 s y no 33 s
+                como en <code>script01.py</code>.</p>
+            <p>"Sin KD" y "KD por salidas" no dan lo mismo que en <code>script01.py</code>: 88.23 contra 88.09&nbsp;%
+                sin KD, y 87.86 contra 88.07&nbsp;% con KD. Los alumnos parten de los mismos pesos, pero ven los batches
+                en otro orden: acá la semilla se vuelve a fijar después de crear el alumno (y el proyector, si lo hay),
+                para que las cuatro variantes vean el mismo orden. Con solo ese cambio, sin KD se mueve +0.76, −0.53 y
+                +0.18 puntos según la semilla (la media, +0.14). En KD por salidas, además, los logits del profesor se
+                calculan en cada paso en vez de precalcularse: dan lo mismo salvo redondeos, y eso también cambia el
+                resultado final. Otra muestra de cuánto pesa el ruido.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>script03.py: accuracy y parecido</h3>
+        <img src="figures/kd-activaciones.png" style="max-height: 340px; margin: 0;">
+        <p style="font-size: 0.6em; margin-top: 0.3rem;">Izquierda: contra sin KD, las tres variantes con KD quedan
+            dentro del ruido. Derecha:
+            con KD por activaciones, el mapa del alumno se parece más al del profesor (0.85&nbsp;→&nbsp;0.93).</p>
+        <aside class="notes">
+            <p>Antes de mostrar: ¿qué variante esperan que gane en accuracy? ¿Y en parecido?</p>
+            <p>Ojo con la escala de la accuracy: empieza en 80&nbsp;%. El parecido sí empieza en 0.</p>
+            <p>KD por salidas no sube el parecido en conv2 (0.83 contra 0.85, con mucha dispersión: una semilla da
+                0.73): imitar las salidas no obliga a calcular lo mismo en el medio de la red. KD por activaciones sí lo
+                sube, y con menos dispersión entre semillas.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>script03.py: la tabla</h3>
+        <div style="font-size: 0.62em;">
+            <p style="margin-top: 0; text-align: left;">El alumno es el mismo en las cuatro: 8&nbsp;778 parámetros y
+                510&nbsp;912 MACs
+                (3.6&nbsp;% y 6.7&nbsp;% del profesor).</p>
+            <table style="width: 92%; margin: 0.4rem auto; border-collapse: collapse; table-layout: fixed;">
+                <colgroup>
+                    <col style="width: 34%;">
+                    <col style="width: 22%;">
+                    <col style="width: 22%;">
+                    <col style="width: 22%;">
+                </colgroup>
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="text-align: left; padding: 0.3rem;">Variante</th>
+                        <th style="text-align: right; padding: 0.3rem;">Accuracy</th>
+                        <th style="text-align: right; padding: 0.3rem; white-space: nowrap;">Parecido conv2</th>
+                        <th style="text-align: right; padding: 0.3rem; white-space: nowrap;">s por entrenamiento</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 0.3rem;"><span style="color: #8be9fd;">Sin KD</span></td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">
+                            88.23&nbsp;±&nbsp;0.47&nbsp;%</td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">0.845&nbsp;±&nbsp;0.032
+                        </td>
+                        <td style="text-align: right; padding: 0.3rem;">37</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><span style="color: #50fa7b;">KD por salidas</span></td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">
+                            87.86&nbsp;±&nbsp;0.21&nbsp;%</td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">0.826&nbsp;±&nbsp;0.082
+                        </td>
+                        <td style="text-align: right; padding: 0.3rem;">121</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><span style="color: #ff79c6;">KD por activaciones</span></td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">
+                            88.65&nbsp;±&nbsp;0.14&nbsp;%</td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;"><strong
+                                style="color: #ff79c6;">0.934&nbsp;±&nbsp;0.019</strong></td>
+                        <td style="text-align: right; padding: 0.3rem;">140</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><span style="color: #ffb86c;">Salidas + activaciones</span></td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">
+                            87.86&nbsp;±&nbsp;0.13&nbsp;%</td>
+                        <td style="text-align: right; padding: 0.3rem; white-space: nowrap;">0.877&nbsp;±&nbsp;0.034
+                        </td>
+                        <td style="text-align: right; padding: 0.3rem;">140</td>
+                    </tr>
+                </tbody>
+            </table>
+            <p class="fragment" style="margin-top: 0.6rem; text-align: left;">En accuracy, todas las diferencias con sin
+                KD (de
+                −0.37 a +0.42) son menores que su desvío (0.47): dentro del ruido. Lo que sí cambia es el parecido: el
+                alumno imita
+                las activaciones del profesor. Y cuesta de 3 a 4 veces más tiempo.</p>
+        </div>
+        <aside class="notes">
+            <p>Media&nbsp;±&nbsp;desvío entre 3 semillas. "Parecido conv2" es el coseno medio entre los mapas de
+                atención del alumno y del profesor, sobre las 10&nbsp;000 imágenes del test.</p>
+            <p>Diferencias contra sin KD (88.23&nbsp;±&nbsp;0.47&nbsp;%): salidas −0.37, activaciones +0.42, salidas +
+                activaciones −0.37. Las tres son menores que el desvío de sin KD: con 3 semillas no alcanza para decir
+                que alguna mejora o empeora. La ganancia de activaciones viene casi toda de una semilla: por semilla,
+                +0.05, +1.10 y +0.12.</p>
+            <p>Entre las variantes con KD sí hay una diferencia que se sostiene: activaciones (88.65&nbsp;%) queda 0.8
+                puntos arriba de salidas y de salidas + activaciones (87.86&nbsp;% las dos), y sus tres semillas quedan
+                arriba de las seis de las otras dos. O sea: sumar el término de salidas bajó la accuracy respecto de
+                usar solo activaciones, aunque ninguna de las tres se separa claramente de sin KD.</p>
+            <p>Los segundos son por entrenamiento completo (10 épocas) más la medición del parecido sobre el test, en
+                CPU. El tiempo extra es casi todo el forward del profesor, que es 15 veces más caro en MACs que el
+                alumno.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>script03.py: los mapas de una camisa</h3>
+        <img src="figures/kd-mapas.png" style="max-height: 280px; margin: 0;">
+        <p style="font-size: 0.6em; margin-top: 0.3rem;">Mapa de atención de conv2 (14 × 14) para la camisa de las
+            primeras diapos,
+            semilla 0. El número arriba de cada alumno es el parecido medio sobre todo el test (promedio de las 3
+            semillas), no
+            el de esta imagen.</p>
+        <aside class="notes">
+            <p>Los tres mapas marcan sobre todo los bordes de la prenda y casi nada en el centro, donde la tela es
+                pareja.</p>
+            <p>El profesor marca más fuerte la franja vertical del lado derecho. El alumno con KD por activaciones la
+                copia; el alumno sin KD marca franjas más anchas en los dos costados, y también arriba y abajo.</p>
+            <p>Es una sola imagen: sirve para ver qué mide el parecido, no para sacar conclusiones. La conclusión sale
+                del promedio sobre el test.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>KD por relaciones</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;">Relational KD (<a href="https://arxiv.org/abs/1904.05068" target="_blank"
+                    rel="noopener">Park
+                    et al., 2019</a>): el alumno no imita la salida de cada ejemplo, sino cómo se relacionan los
+                ejemplos del batch
+                entre sí.</p>
+            <ul>
+                <li style="margin-bottom: 0.4rem;"><strong>Distancias</strong>: para cada par de ejemplos (i, j), la
+                    distancia
+                    entre sus representaciones, dividida por la distancia media del batch. El alumno trata de reproducir
+                    las del
+                    profesor.</li>
+                <li style="margin-bottom: 0.4rem;"><strong>Ángulos</strong>: para cada terna (i, j, k), el ángulo que
+                    forman
+                    las tres representaciones.</li>
+                <li>Compara números entre ejemplos, no vectores: las representaciones del alumno y del profesor pueden
+                    tener
+                    distinta dimensión, sin proyector.</li>
+            </ul>
+            <p style="margin-top: 0.6rem; color: #ccc;">No está en los ejemplos en código.</p>
+        </div>
+        <aside class="notes">
+            <p>Las salidas transfieren qué opina el profesor de cada imagen; las activaciones, cómo la procesa; las
+                relaciones, cómo organiza el conjunto: qué imágenes quedan cerca y cuáles lejos.</p>
+            <p>Dividir por la distancia media hace que no importe la escala del espacio del profesor, que puede ser muy
+                distinta de la del alumno.</p>
+            <p>El costo crece con el tamaño del batch: los pares son B<sup>2</sup> y las ternas, B<sup>3</sup>. Las
+                diferencias se miden con la pérdida de Huber.</p>
+            <p>Park et al. aclaran que, solas, no sirven para la salida de un clasificador (no transfieren el valor de
+                cada salida): se usan junto con la CE o con KD por salidas.</p>
+        </aside>
+    </section>
+
+    <!-- ===================== KD DESPUÉS DE COMPRIMIR ===================== -->
+
+    <section>
+        <h3>KD en el fine-tuning después de comprimir</h3>
+        <div style="font-size: 0.66em; text-align: left;">
+            <p style="margin-top: 0;">Al comprimir un modelo ya entrenado, la accuracy baja y casi siempre sigue un
+                fine-tuning. En ese fine-tuning, el modelo original puede hacer de profesor:</p>
+            <ul>
+                <li style="margin-bottom: 0.4rem;">Ya está entrenado: tenerlo no cuesta nada extra.</li>
+                <li style="margin-bottom: 0.4rem;">El alumno es el modelo comprimido, y la pérdida del fine-tuning pasa
+                    a ser la de
+                    KD.</li>
+                <li style="margin-bottom: 0.4rem;">Si una capa conserva su forma al comprimir, sus activaciones se
+                    comparan
+                    directamente, <strong>sin proyector</strong>.</li>
+                <li>Con α = 1 ni siquiera hacen falta etiquetas (siguiente diapo).</li>
+            </ul>
+            <p class="fragment" style="margin-top: 0.6rem; color: #ffb86c;">Que gane no está garantizado: hay que
+                compararlo con el
+                mismo fine-tuning hecho solo con etiquetas.</p>
+        </div>
+        <aside class="notes">
+            <p>Es el caso más directo para embebidos: el modelo que teníamos antes de comprimir pasa a ser el profesor.
+            </p>
+            <p>Qué capas conservan su forma depende de cómo se comprime. Al cuantizar, todas: es la misma red con otros
+                números. Al podar pesos sueltos, también, porque solo aparecen ceros. Al podar canales enteros, no:
+                cambia la cantidad de canales y hace falta un proyector, como en FitNets.</p>
+            <p>En la parte de temas extra hay un ejemplo completo: comprimir una CNN entrenada y recuperarla con
+                fine-tuning y con KD, con y sin etiquetas.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Sin etiquetas: el profesor etiqueta</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;">Con α = 1, la pérdida no usa las etiquetas: solo el profesor.</p>
+            <div
+                style="background: rgba(255,255,255,0.1); padding: 0.4rem; border-radius: 0.5rem; text-align: center; margin: 0.4rem 0; font-size: 1.05em;">
+                <code>L = T<sup>2</sup> · KL(profesor ‖ alumno)</code> &nbsp;(+ β · pérdida de activaciones, si se
+                imitan capas)
+            </div>
+            <ul>
+                <li style="margin-bottom: 0.4rem;">Sirve cuando hay datos sin etiquetar: imágenes del propio
+                    dispositivo, del
+                    cliente, que nadie etiquetó.</li>
+                <li style="margin-bottom: 0.4rem;">Es la idea original: <a
+                        href="https://doi.org/10.1145/1150402.1150464" target="_blank" rel="noopener">Buciluǎ et al.,
+                        2006</a> etiquetaban con un ensemble grande muchos datos sin
+                    etiquetar (o generados, si no había) y entrenaban con eso una red chica.</li>
+                <li>El alumno hereda los errores del profesor: no hay etiqueta que lo corrija.</li>
+            </ul>
+        </div>
+        <aside class="notes">
+            <p>Para llevar a casa: si el modelo grande ya existe, juntar datos sin etiquetar suele ser mucho más barato
+                que etiquetarlos. Lo mismo hace DistilBERT, que destila sobre texto sin etiquetar.</p>
+            <p>Combinado con la diapo anterior: después de comprimir, se puede hacer el fine-tuning con datos que nadie
+                etiquetó, usando el modelo original como profesor.</p>
+        </aside>
+    </section>
+
+    <!-- ===================== CUÁNDO AYUDA ===================== -->
+
+    <section>
+        <h3>¿Cuándo ayudó KD?</h3>
+        <div style="font-size: 0.52em;">
+            <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                <colgroup>
+                    <col style="width: 15%;">
+                    <col style="width: 22%;">
+                    <col style="width: 30%;">
+                    <col style="width: 33%;">
+                </colgroup>
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="text-align: left; padding: 0.3rem;"></th>
+                        <th style="text-align: left; padding: 0.3rem;">Fashion MNIST</th>
+                        <th style="text-align: left; padding: 0.3rem;">CIFAR-100</th>
+                        <th style="text-align: left; padding: 0.3rem;">Donde KD suele ayudar</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong>Clases</strong></td>
+                        <td style="padding: 0.3rem;">10</td>
+                        <td style="padding: 0.3rem;">100</td>
+                        <td style="padding: 0.3rem;">Muchas: la etiqueta blanda tiene más para decir</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong>Profesor</strong></td>
+                        <td style="padding: 0.3rem;">3 a 5 puntos arriba del alumno</td>
+                        <td style="padding: 0.3rem;">13 a 33 puntos arriba</td>
+                        <td style="padding: 0.3rem;">Claramente mejor, pero no tanto que el alumno no lo pueda seguir
+                            (<a href="https://arxiv.org/abs/1910.01348" target="_blank" rel="noopener">Cho y Hariharan,
+                                2019</a>)</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong>Entrenamiento</strong></td>
+                        <td style="padding: 0.3rem;">10 épocas, sin augmentation</td>
+                        <td style="padding: 0.3rem;">60 épocas; profesor y alumno ven la misma imagen aumentada</td>
+                        <td style="padding: 0.3rem;">Largo, con el profesor viendo la misma imagen aumentada que el
+                            alumno (<a href="https://arxiv.org/abs/2106.05237" target="_blank" rel="noopener">Beyer et
+                                al., 2022</a>)</td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong>Datos</strong></td>
+                        <td style="padding: 0.3rem;">Todos etiquetados</td>
+                        <td style="padding: 0.3rem;">Todos, o solo 5&nbsp;000 (el profesor vio las 50&nbsp;000)</td>
+                        <td style="padding: 0.3rem;">Pocos con etiqueta, o muchos sin etiquetar que etiqueta el profesor
+                            (<a href="https://doi.org/10.1145/1150402.1150464" target="_blank" rel="noopener">Buciluǎ et
+                                al., 2006</a>)</td>
+                    </tr>
+                    <tr style="border-top: 1px solid #44475a;">
+                        <td style="padding: 0.3rem;"><strong>Resultado</strong></td>
+                        <td style="padding: 0.3rem;">Dentro del ruido</td>
+                        <td style="padding: 0.3rem;">5&nbsp;000: de +2.9 a +7.5 puntos. 50&nbsp;000: de +0.5 a +0.8, y
+                            solo con T y α bajos</td>
+                        <td style="padding: 0.3rem;"></td>
+                    </tr>
+                </tbody>
+            </table>
+            <p style="margin-top: 0.6rem; text-align: left;">Aun cuando KD mejora al alumno, y aunque el alumno tenga
+                capacidad de
+                sobra, suele quedar lejos de copiar al profesor: es un problema difícil de optimizar (<a
+                    href="https://arxiv.org/abs/2106.05945" target="_blank" rel="noopener">Stanton et al., 2021</a>).
+            </p>
+            <p class="fragment" style="margin-top: 0.5rem; text-align: left; color: #ffb86c;">Moraleja: comparar siempre
+                contra el
+                mismo entrenamiento sin KD, con varias semillas. Una diapo con "KD mejora" sin esa comparación no dice
+                nada.</p>
+        </div>
+        <aside class="notes">
+            <p>Los dos ejemplos de Fashion MNIST están hechos a escala de clase: redes chicas, entrenamientos de minutos
+                en CPU. En ese régimen, KD no mejoró la accuracy. Algunas diferencias salieron a favor de KD (la mejor T
+                en el barrido, el MLP con pocos datos, KD por activaciones en <code>script03.py</code>), pero ninguna
+                alcanza para afirmar una mejora: o son del orden del desvío entre semillas, o son la mejor de varias
+                opciones elegida después de mirar. No quiere decir que KD no sirva; quiere decir que la mejora no es
+                automática.</p>
+            <p>CIFAR-100 cumple más condiciones: 100 clases, un profesor mucho mejor que el alumno, augmentation
+                consistente. Donde más ganó fue con pocos datos: las etiquetas blandas de un profesor que vio todo
+                regularizan a un alumno que ve poco. Con todos los datos ganó poco, y solo con T y α bajos.</p>
+            <p>Beyer et al. (2022) es la referencia más clara de cuándo sí. Dos condiciones: el profesor y el alumno
+                tienen que ver exactamente la misma imagen, con el mismo recorte y la misma augmentation ("consistente";
+                precalcular las salidas del profesor anda mal), y el entrenamiento tiene que ser mucho más largo que lo
+                habitual ("paciente"): en ImageNet llegan a 9&nbsp;600 épocas. Así destilan una BiT-ResNet-152x2
+                (83.0&nbsp;% top-1) a una ResNet-50 que llega a 82.8&nbsp;%. En <code>script02.py</code> la primera
+                condición se cumple; la segunda no, y entrenar 200 épocas no cambió lo que pasa con T = 4 y α = 0.9.</p>
+            <p>Otro contraste, en el ejemplo de MNIST de Hinton et al.: el profesor se entrenó con imágenes desplazadas
+                hasta 2 píxeles y con dropout fuerte; el alumno, sin nada de eso. El profesor sabía cosas que el alumno
+                no podía sacar de sus datos, y KD bajó los errores del alumno de 146 a 74. Es lo mismo que pasa con
+                5&nbsp;000 imágenes en CIFAR-100: el profesor vio 50&nbsp;000.</p>
+            <p>Cho y Hariharan (2019) muestran que un profesor más grande y más preciso no siempre da un mejor alumno:
+                si la brecha es grande, el alumno no puede imitarlo. Es lo que se ve con T = 4 y α = 0.9 y todos los
+                datos: los alumnos más chicos pierden.</p>
+            <p>Stanton et al. (2021) miden cuánto se parecen las predicciones del alumno a las del profesor y encuentran
+                que, incluso cuando el alumno tiene capacidad de sobra para imitarlo, queda lejos: la dificultad está en
+                la optimización. En Fashion MNIST los alumnos se acercan al profesor (confusiones 0.83&nbsp;→&nbsp;0.91,
+                medido en una sola semilla; mapas 0.85&nbsp;→&nbsp;0.93, media de 3), pero no lo alcanzan.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Problemas reales</h3>
+        <div style="font-size: 0.6em; text-align: left;">
+            <div style="display: flex; gap: 0.8rem;">
+                <div style="flex: 1; background: rgba(255,85,85,0.1); padding: 0.7rem; border-radius: 0.5rem;">
+                    <p style="margin: 0 0 0.3rem;"><strong style="color: #ff5555;">Brecha de capacidad</strong></p>
+                    <p style="margin: 0 0 0.4rem;">Un profesor mucho más grande no siempre da un alumno mejor (<a
+                            href="https://arxiv.org/abs/1910.01348" target="_blank" rel="noopener">Cho y Hariharan,
+                            2019</a>).</p>
+                    <p style="margin: 0 0 0.4rem;">En <code>script02.py</code>, con T = 4 y α = 0.9, los tres alumnos
+                        más chicos pierden de 3.5 a 4.9 puntos.</p>
+                    <p style="margin: 0;"><em>Teacher assistants</em>: destilar en pasos, de grande a mediano y de
+                        mediano a chico (<a href="https://arxiv.org/abs/1902.03393" target="_blank"
+                            rel="noopener">Mirzadeh et al., 2020</a>). Cho y Hariharan proponen otra cosa: frenar antes
+                        el entrenamiento del profesor.</p>
+                </div>
+                <div style="flex: 1; background: rgba(255,184,108,0.1); padding: 0.7rem; border-radius: 0.5rem;">
+                    <p style="margin: 0 0 0.3rem;"><strong style="color: #ffb86c;">Costo de entrenamiento</strong></p>
+                    <p style="margin: 0 0 0.4rem;">Hay que tener (o entrenar) un profesor, y evaluarlo en cada paso si
+                        hay data
+                        augmentation o se imitan activaciones.</p>
+                    <p style="margin: 0;">En los ejemplos de Fashion MNIST: de 3.3 a 3.8 veces el tiempo sin KD.</p>
+                </div>
+                <div style="flex: 1; background: rgba(189,147,249,0.1); padding: 0.7rem; border-radius: 0.5rem;">
+                    <p style="margin: 0 0 0.3rem;"><strong style="color: #bd93f9;">Más hiperparámetros</strong></p>
+                    <p style="margin: 0 0 0.4rem;">T, α, β, qué capa usar de hint y cómo proyectarla. No hay una regla:
+                        se
+                        prueba, y lo que sirve en un caso no sirve en otro.</p>
+                    <p style="margin: 0;">Guiar una capa muy profunda del alumno lo restringe demasiado (<a
+                            href="https://arxiv.org/abs/1412.6550" target="_blank" rel="noopener">Romero et al.,
+                            2015</a>).</p>
+                </div>
+            </div>
+        </div>
+        <aside class="notes">
+            <p>Brecha de capacidad: si el alumno no tiene capacidad para representar lo que hace el profesor, imitarlo
+                puede ser peor que aprender solo de las etiquetas. Mirzadeh et al. ponen un modelo intermedio (el
+                "asistente") que aprende del profesor y enseña al alumno. Cho y Hariharan, en cambio, no encontraron
+                mejora destilando en una secuencia de pasos; lo que sí les sirvió fue frenar antes el entrenamiento del
+                profesor. No hay una receta única.</p>
+            <p>Más hiperparámetros quiere decir más corridas para ajustarlos, y cada una cuesta más que sin KD. En
+                <code>script01.py</code> y <code>script03.py</code> no se ajustó nada para que KD gane: T, α y β
+                quedaron fijos en valores habituales. En <code>script02.py</code>, con todos los datos, los valores
+                habituales hacían perder y hubo que probar varios (y confirmar el elegido con semillas nuevas).</p>
+            <p>FitNets elige como hint una capa del medio del profesor, y como capa guiada una del medio del alumno,
+                para no quitarle demasiada libertad.</p>
+        </aside>
+    </section>
+
+    <!-- ===================== KD CON OTRAS TÉCNICAS ===================== -->
+
+    <section>
+        <h3>KD con cuantización y pruning</h3>
+        <div style="font-size: 0.62em; text-align: left;">
+            <p style="margin-top: 0;">KD se combina con las otras técnicas: el modelo comprimido es el alumno y el
+                original, el
+                profesor.</p>
+            <ul>
+                <li style="margin-bottom: 0.4rem;"><strong>Cuantización</strong>: QAT con un profesor en float (la misma
+                    red o una
+                    más grande): <a href="https://arxiv.org/abs/1802.05668" target="_blank" rel="noopener">Polino et
+                        al., 2018</a>
+                    (<em>quantized distillation</em>) y
+                    <a href="https://arxiv.org/abs/1711.05852" target="_blank" rel="noopener">Mishra y Marr, 2018</a>
+                    (Apprentice, con redes ternarias y de 4 bits). El caso más simple: destilar una red a su propia
+                    versión
+                    cuantizada, por ejemplo a 4 bits.
+                </li>
+                <li><strong>Pruning</strong>: el fine-tuning después de podar, con el modelo sin podar de profesor.</li>
+            </ul>
+            <div
+                style="margin-top: 0.6rem; background: rgba(255,255,255,0.08); padding: 0.5rem 0.8rem; border-radius: 0.5rem;">
+                Si el profesor es el modelo original, sin comprimir, sale gratis: ya lo teníamos. Lo que cuesta es el
+                tiempo de entrenamiento extra.
+            </div>
+        </div>
+        <aside class="notes">
+            <p>Es la idea que se nombró en la edición pasada: entrenar la red cuantizada a 4 bits imitando a la misma
+                red en float.</p>
+            <p>En QAT, la red cuantizada se entrena con la cuantización simulada en el forward. Con KD, la pérdida
+                incluye además las salidas (o activaciones) del profesor en float. Si el profesor es la misma red, las
+                activaciones se pueden comparar capa por capa sin proyector.</p>
+            <p>En los dos papers citados el profesor en float suele ser más grande que el alumno cuantizado (Polino et
+                al. destilan a alumnos cuantizados menos profundos). Destilar a la misma red cuantizada es el caso
+                particular que propusimos en el curso.</p>
+            <p>Vale lo mismo que en el resto de la sección: no asumir que KD gana; medir contra el mismo fine-tuning con
+                etiquetas.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>KD en LLMs: DistilBERT</h3>
+        <div style="font-size: 0.64em; text-align: left;">
+            <p style="margin-top: 0;"><a href="https://arxiv.org/abs/1910.01108" target="_blank"
+                    rel="noopener">DistilBERT</a>
+                (Sanh et al., 2019): BERT destilado durante el preentrenamiento, sobre texto sin etiquetar.</p>
+            <div style="display: flex; gap: 1rem; justify-content: center; margin: 0.8rem 0;">
+                <div
+                    style="background: rgba(80,250,123,0.1); padding: 0.6rem 1rem; border-radius: 0.5rem; text-align: center; min-width: 8rem;">
+                    <div style="font-size: 1.6em; color: #50fa7b; font-weight: bold;">40&nbsp;%</div>
+                    <div>más chico</div>
+                </div>
+                <div
+                    style="background: rgba(139,233,253,0.1); padding: 0.6rem 1rem; border-radius: 0.5rem; text-align: center; min-width: 8rem;">
+                    <div style="font-size: 1.6em; color: #8be9fd; font-weight: bold;">60&nbsp;%</div>
+                    <div>más rápido</div>
+                </div>
+                <div
+                    style="background: rgba(189,147,249,0.1); padding: 0.6rem 1rem; border-radius: 0.5rem; text-align: center; min-width: 8rem;">
+                    <div style="font-size: 1.6em; color: #bd93f9; font-weight: bold;">97&nbsp;%</div>
+                    <div>del desempeño de BERT en<br>comprensión del lenguaje</div>
+                </div>
+            </div>
+            <ul>
+                <li style="margin-bottom: 0.4rem;">Pérdida triple: modelado de lenguaje (las "etiquetas"), destilación
+                    (las
+                    salidas) y distancia coseno entre estados ocultos (las activaciones).</li>
+                <li>El alumno se eligió antes, igual que en nuestros ejemplos: una versión más chica de la misma
+                    arquitectura.
+                    KD es la forma de entrenarlo.</li>
+            </ul>
+        </div>
+        <aside class="notes">
+            <p>Las cifras son del resumen del paper: reduce el tamaño de BERT un 40&nbsp;%, conserva el 97&nbsp;% de su
+                desempeño en comprensión del lenguaje (medido en sus benchmarks) y es un 60&nbsp;% más rápido.</p>
+            <p>Los tres términos de la pérdida son los mismos que vimos: etiquetas, salidas y activaciones. Acá las
+                "etiquetas" son las palabras tapadas del texto (masked language modeling), que salen gratis del mismo
+                texto.</p>
+            <p>Es un caso donde se dan las condiciones de "¿Cuándo ayudó KD?": preentrenamiento largo, decenas de miles
+                de clases (el vocabulario) y muchísimo texto sin etiquetar.</p>
+        </aside>
+    </section>
+
+    <!-- ===================== CIERRE ===================== -->
+
+    <section>
+        <h3>Qué se transfiere</h3>
+        <div style="font-size: 0.56em;">
+            <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                <colgroup>
+                    <col style="width: 14%;">
+                    <col style="width: 23%;">
+                    <col style="width: 21%;">
+                    <col style="width: 21%;">
+                    <col style="width: 21%;">
+                </colgroup>
+                <thead>
+                    <tr style="border-bottom: 2px solid #44475a;">
+                        <th style="text-align: left; padding: 0.3rem;">Qué imita</th>
+                        <th style="text-align: left; padding: 0.3rem;">Qué se compara</th>
+                        <th style="text-align: left; padding: 0.3rem;">Qué requiere</th>
+                        <th style="text-align: left; padding: 0.3rem;">Costo extra al entrenar</th>
+                        <th style="text-align: left; padding: 0.3rem;">Referencia</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong style="color: #50fa7b;">Salidas</strong></td>
+                        <td style="padding: 0.3rem;">Probabilidades con temperatura (KL)</td>
+                        <td style="padding: 0.3rem;">Las mismas clases</td>
+                        <td style="padding: 0.3rem;">Bajo: los logits se pueden guardar si no hay augmentation</td>
+                        <td style="padding: 0.3rem;"><a href="https://arxiv.org/abs/1503.02531" target="_blank"
+                                rel="noopener">Hinton et al., 2015</a></td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong style="color: #ff79c6;">Activaciones</strong></td>
+                        <td style="padding: 0.3rem;">Una capa intermedia (MSE)</td>
+                        <td style="padding: 0.3rem;">Un regresor a la forma del profesor (nuestra 1×1 pide mismo alto y
+                            ancho)</td>
+                        <td style="padding: 0.3rem;">Profesor en cada paso</td>
+                        <td style="padding: 0.3rem;"><a href="https://arxiv.org/abs/1412.6550" target="_blank"
+                                rel="noopener">Romero et al., 2015</a></td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong style="color: #ff79c6;">Mapas de atención</strong></td>
+                        <td style="padding: 0.3rem;">Σ<sub>c</sub> h<sub>c</sub><sup>2</sup> por posición</td>
+                        <td style="padding: 0.3rem;">Mismo alto y ancho (o interpolar los mapas)</td>
+                        <td style="padding: 0.3rem;">Profesor en cada paso</td>
+                        <td style="padding: 0.3rem;"><a href="https://arxiv.org/abs/1612.03928" target="_blank"
+                                rel="noopener">Zagoruyko y Komodakis, 2017</a></td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 0.3rem;"><strong style="color: #8be9fd;">Relaciones</strong></td>
+                        <td style="padding: 0.3rem;">Distancias y ángulos entre ejemplos del batch</td>
+                        <td style="padding: 0.3rem;">Nada sobre las formas</td>
+                        <td style="padding: 0.3rem;">Profesor en cada paso; cuentas por par o terna</td>
+                        <td style="padding: 0.3rem;"><a href="https://arxiv.org/abs/1904.05068" target="_blank"
+                                rel="noopener">Park et al., 2019</a></td>
+                    </tr>
+                </tbody>
+            </table>
+            <div
+                style="margin-top: 0.8rem; text-align: left; background: rgba(255,85,85,0.1); padding: 0.5rem 0.8rem; border-radius: 0.5rem;">
+                <strong style="color: #ff5555;">Lo que KD no hace</strong>: no achica el modelo, no cambia la inferencia
+                y no
+                garantiza más accuracy. En Fashion MNIST no la mejoró; en CIFAR-100 sí, sobre todo con pocos datos.
+            </div>
+        </div>
+        <aside class="notes">
+            <p>La clasificación en salidas (response-based), activaciones (feature-based) y relaciones (relation-based)
+                es la del survey de Gou et al. (2021), que es un buen punto de partida para el resto de las variantes.
+            </p>
+            <p>Ninguna de las cuatro cambia el modelo que se despliega: todo lo extra (profesor, proyector, temperatura)
+                existe solo durante el entrenamiento.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Resumen: knowledge distillation</h3>
+        <ul style="font-size: 0.62em; text-align: left; max-width: 860px; margin: 1rem auto;">
+            <li style="margin-bottom: 0.4rem;">KD entrena un alumno chico, ya elegido, con la ayuda de un profesor. No
+                cambia el
+                modelo que se despliega: solo cómo se entrena.</li>
+            <li style="margin-bottom: 0.4rem;">Por salidas: etiquetas blandas con temperatura,
+                <code>(1 − α) · CE + α · T<sup>2</sup> · KL</code>. Por activaciones: una capa intermedia, con proyector
+                si
+                cambian los canales; o mapas de atención, sin proyector.
+            </li>
+            <li style="margin-bottom: 0.4rem;">En Fashion MNIST (10 clases, entrenamientos cortos), KD <strong>no mejoró
+                    la
+                    accuracy</strong> más allá del ruido entre semillas, aunque el alumno imitó más al profesor.</li>
+            <li style="margin-bottom: 0.4rem;">En CIFAR-100, con alumnos de 40 a 370 veces más chicos que el profesor:
+                con
+                5&nbsp;000 imágenes KD ganó <strong>de +2.9 a +7.5 puntos</strong>; con las 50&nbsp;000, de +0.5 a +0.8,
+                y solo bajando T y α (con los valores habituales, los más chicos perdían). Esas T y α valen para ese
+                caso.</li>
+            <li style="margin-bottom: 0.4rem;">Después de comprimir, el modelo original puede hacer de profesor en el
+                fine-tuning, incluso <strong>sin etiquetas</strong>.</li>
+            <li style="margin-bottom: 0.4rem;">Cuesta tiempo de entrenamiento: el profesor tiene que estar en cada paso
+                si hay
+                augmentation (en Fashion MNIST, de 3.3 a 3.8 veces más).</li>
+            <li>Suele ayudar con pocos datos etiquetados (o muchos sin etiquetar), muchas clases, profesores claramente
+                mejores
+                (pero no inalcanzables) y entrenamientos largos. Siempre comparar contra el mismo entrenamiento sin KD,
+                con
+                varias semillas.</li>
+        </ul>
+        <aside class="notes">
+            <p>Para embebidos, el uso más directo: después de comprimir, el modelo original hace de profesor en el
+                fine-tuning, y sirve incluso sin etiquetas.</p>
+            <p>Conexión con NAS: KD supone que la arquitectura del alumno ya está elegida. NAS es una forma de elegirla
+                automáticamente.</p>
+        </aside>
+    </section>
+
+    <section>
+        <h3>Referencias</h3>
+        <ul style="font-size: 0.48em; text-align: left; max-width: 920px; margin: 0.6rem auto;">
+            <li>Buciluǎ, Caruana y Niculescu-Mizil, <em><a href="https://doi.org/10.1145/1150402.1150464"
+                        target="_blank" rel="noopener">Model compression</a></em>, KDD 2006.</li>
+            <li>Ba y Caruana, <em><a href="https://arxiv.org/abs/1312.6184" target="_blank" rel="noopener">Do deep nets
+                        really need to be deep?</a></em>, NeurIPS 2014.</li>
+            <li>Hinton, Vinyals y Dean, <em><a href="https://arxiv.org/abs/1503.02531" target="_blank"
+                        rel="noopener">Distilling the knowledge in a neural network</a></em>, NIPS 2014 Deep Learning
+                Workshop
+                (arXiv 2015).</li>
+            <li>Romero et al., <em><a href="https://arxiv.org/abs/1412.6550" target="_blank" rel="noopener">FitNets:
+                        hints for thin deep nets</a></em>, ICLR 2015.</li>
+            <li>Zagoruyko y Komodakis, <em><a href="https://arxiv.org/abs/1612.03928" target="_blank"
+                        rel="noopener">Paying more attention to attention: improving the performance of convolutional
+                        neural networks via attention transfer</a></em>, ICLR 2017.</li>
+            <li>Polino, Pascanu y Alistarh, <em><a href="https://arxiv.org/abs/1802.05668" target="_blank"
+                        rel="noopener">Model compression via distillation and quantization</a></em>, ICLR 2018.</li>
+            <li>Mishra y Marr, <em><a href="https://arxiv.org/abs/1711.05852" target="_blank" rel="noopener">Apprentice:
+                        using knowledge distillation techniques to improve low-precision network
+                        accuracy</a></em>, ICLR 2018.</li>
+            <li>Park et al., <em><a href="https://arxiv.org/abs/1904.05068" target="_blank" rel="noopener">Relational
+                        knowledge distillation</a></em>, CVPR 2019.</li>
+            <li>Cho y Hariharan, <em><a href="https://arxiv.org/abs/1910.01348" target="_blank" rel="noopener">On the
+                        efficacy of knowledge distillation</a></em>, ICCV 2019.</li>
+            <li>Sanh et al., <em><a href="https://arxiv.org/abs/1910.01108" target="_blank" rel="noopener">DistilBERT, a
+                        distilled version of BERT: smaller, faster, cheaper and lighter</a></em>,
+                NeurIPS 2019 EMC² Workshop.</li>
+            <li>Mirzadeh et al., <em><a href="https://arxiv.org/abs/1902.03393" target="_blank" rel="noopener">Improved
+                        knowledge distillation via teacher assistant</a></em>, AAAI 2020.</li>
+            <li>Gou et al., <em><a href="https://arxiv.org/abs/2006.05525" target="_blank" rel="noopener">Knowledge
+                        distillation: a survey</a></em>, IJCV 2021.</li>
+            <li>Stanton et al., <em><a href="https://arxiv.org/abs/2106.05945" target="_blank" rel="noopener">Does
+                        knowledge distillation really work?</a></em>, NeurIPS 2021.</li>
+            <li>Beyer et al., <em><a href="https://arxiv.org/abs/2106.05237" target="_blank" rel="noopener">Knowledge
+                        distillation: a good teacher is patient and consistent</a></em>, CVPR 2022.</li>
+        </ul>
+        <aside class="notes">
+            <p>Para empezar: Hinton et al. 2015 (KD por salidas y temperatura) y Romero et al. 2015 (activaciones). Para
+                el panorama completo, el survey de Gou et al. 2021. Para saber cuándo esperar una mejora y cuándo no:
+                Stanton et al. 2021 y Beyer et al. 2022.</p>
+        </aside>
+    </section>
+
 </section>

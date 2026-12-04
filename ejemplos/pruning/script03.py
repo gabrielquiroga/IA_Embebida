@@ -1,5 +1,5 @@
 """
-Sección 7 — Pruning: Criterio basado en activaciones
+Sección 10 — Pruning: Criterio basado en activaciones
 ======================================================
 Aplica pruning estructurado (a nivel de filtros Conv2d) usando como criterio
 la activación media de cada filtro sobre un batch de calibración.

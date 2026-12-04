@@ -1,5 +1,5 @@
 """
-Sección 9 — Optimización Algorítmica: BatchNorm Folding
+Sección 14 — Optimización Algorítmica: BatchNorm Folding
 =========================================================
 Demuestra que el plegado (folding) de BatchNorm en una capa Conv2d precedente
 es una optimización puramente algorítmica:
