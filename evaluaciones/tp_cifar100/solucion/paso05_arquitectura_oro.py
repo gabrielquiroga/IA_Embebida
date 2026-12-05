@@ -43,7 +43,6 @@ import datos  # noqa: E402
 import evaluar  # noqa: E402
 import modelos  # noqa: E402
 from paso01_diagnostico import (  # noqa: E402
-    HISTORIAL_JSON,
     SALIDAS_DIR,
     desglosar_por_etapa,
     imprimir_desglose,
@@ -151,48 +150,6 @@ def guardar_validar_y_registrar(
     return modelo_limpio, res_val
 
 
-def buscar_en_historial(etiqueta: str) -> dict | None:
-    """Devuelve la entrada previa de historial.json para una etiqueta, o None."""
-    if not HISTORIAL_JSON.exists():
-        return None
-    historial = json.loads(HISTORIAL_JSON.read_text(encoding="utf-8"))
-    for item in historial:
-        if item.get("etiqueta") == etiqueta:
-            return item
-    return None
-
-
-def cargar_previo_si_existe(
-    etiqueta: str,
-    cfg_esperada: dict,
-    device_val: str,
-    forzar: bool = False,
-) -> tuple[modelos.Red, dict] | None:
-    """Reutiliza .pth/.onnx y validación INT8 desde historial.json si el modelo ya existe."""
-    if forzar:
-        return None
-    ruta_pth = SALIDAS_DIR / f"{etiqueta}.pth"
-    ruta_onnx = SALIDAS_DIR / f"{etiqueta}.onnx"
-    if not (ruta_pth.exists() and ruta_onnx.exists()):
-        return None
-
-    ck = torch.load(ruta_pth, map_location="cpu")
-    modelo_limpio = modelos.construir(ck.get("cfg", cfg_esperada))
-    modelo_limpio.load_state_dict(ck["state_dict"])
-
-    prev = buscar_en_historial(etiqueta)
-    if prev is not None:
-        print(
-            f"\n[caché] Reutilizando [{etiqueta}] desde {ruta_pth.name} e historial.json "
-            f"(float={100 * prev['acc_float']:.2f}% | INT8={100 * prev['acc_int8']:.2f}%)"
-        )
-        return modelo_limpio, prev
-
-    print(f"\n[caché] Encontrado {ruta_pth.name} sin entrada en historial.json; validando INT8...")
-    res_val = validar_int8_en_val(ruta_onnx, device=device_val)
-    registrar_historial(etiqueta=etiqueta, paso="paso05_arquitectura_oro", resultado=res_val)
-    return modelo_limpio, res_val
-
 # ---------------------------------------------------------------------------
 # 2. Flujo principal del Paso 5
 # ---------------------------------------------------------------------------
@@ -230,11 +187,6 @@ def main() -> int:
     ap.add_argument("--T-fuerte", type=float, default=4.0)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device-val", default="cpu", choices=["cpu", "cuda"])
-    ap.add_argument(
-        "--forzar",
-        action="store_true",
-        help="Reentrena y revalida todos los modelos aunque ya existan en salidas/ y historial.json.",
-    )
     args = ap.parse_args()
 
     # Determinar topología base (si origen-pth existe se toma de allí; sino se usa dws_4x4_ancha)
@@ -323,6 +275,21 @@ def main() -> int:
     # -----------------------------------------------------------------------
     # CAMINO A: Poda iterativa 0.72x -> 0.62x + ablación CE vs KD en Oro
     # -----------------------------------------------------------------------
+    mod_oro62_podado, canales_oro62 = podar_red_separable(
+        modelo_origen=mod_origen,
+        cfg_origen=cfg_origen,
+        cfg_destino=cfg_oro62,
+        x_calib=x_calib_poda,
+        bs=args.bs,
+    )
+    acc_post_poda_62 = evaluar_torch(mod_oro62_podado.to(dev), xva_eval, yva_eval)
+    sd_oro62_recien_podado = {k: v.detach().cpu().clone() for k, v in mod_oro62_podado.cpu().state_dict().items()}
+
+    print(
+        f"\n=== Camino A: Poda 0.72x -> 0.62x (canales={canales_oro62}) | "
+        f"val[512:] recién podado (sin FT): {100 * acc_post_poda_62:.2f}% ==="
+    )
+
     variantes_poda_62 = [
         ("paso05_poda_oro62_ce", "CE puro (sin KD)", None, 0.0, 1.0),
         ("paso05_poda_oro62_kd_ta", "KD suave con Teacher Assistant (iter2_plata)", teacher_ta, args.alpha_suave, args.T_suave),
@@ -330,34 +297,8 @@ def main() -> int:
         ("paso05_poda_oro62_kd_r56_fuerte", "KD fuerte con baseline ResNet-56 (Capacity Gap)", teacher_r56, args.alpha_fuerte, args.T_fuerte),
     ]
 
-    sd_oro62_recien_podado: dict[str, torch.Tensor] | None = None
-    acc_post_poda_62: float | None = None
-
     modelos_62: dict[str, tuple[modelos.Red, dict]] = {}
     for etiq, desc, prof, alpha, temp in variantes_poda_62:
-        prev = cargar_previo_si_existe(etiq, cfg_oro62, args.device_val, forzar=args.forzar)
-        if prev is not None:
-            mod_limpio, res_val = prev
-            modelos_62[etiq] = (mod_limpio, res_val)
-            todos_los_modelos.append((etiq, res_val))
-            logs_experimentos.append({"etiqueta": etiq, "descripcion": desc, "desde_cache": True, "validacion": res_val})
-            continue
-
-        if sd_oro62_recien_podado is None:
-            mod_oro62_podado, canales_oro62 = podar_red_separable(
-                modelo_origen=mod_origen,
-                cfg_origen=cfg_origen,
-                cfg_destino=cfg_oro62,
-                x_calib=x_calib_poda,
-                bs=args.bs,
-            )
-            acc_post_poda_62 = evaluar_torch(mod_oro62_podado.to(dev), xva_eval, yva_eval)
-            sd_oro62_recien_podado = {k: v.detach().cpu().clone() for k, v in mod_oro62_podado.cpu().state_dict().items()}
-            print(
-                f"\n=== Camino A: Poda 0.72x -> 0.62x (canales={canales_oro62}) | "
-                f"val[512:] recién podado (sin FT): {100 * acc_post_poda_62:.2f}% ==="
-            )
-
         print(f"\n--- [{etiq}] {desc} ({args.epocas_ft} épocas, lr={args.lr_ft}, alpha={alpha}, T={temp}) ---")
         mod_init = modelos.construir(cfg_oro62)
         mod_init.load_state_dict(sd_oro62_recien_podado)
@@ -419,59 +360,53 @@ def main() -> int:
     temp_55 = args.T_suave if usar_kd_en_55 else 1.0
 
     # Escalón extremo 0.62x -> 0.55x
+    mod_oro55_podado, canales_oro55 = podar_red_separable(
+        modelo_origen=mod_mejor_62.to(dev),
+        cfg_origen=cfg_oro62,
+        cfg_destino=cfg_oro55,
+        x_calib=x_calib_poda,
+        bs=args.bs,
+    )
+    acc_post_poda_55 = evaluar_torch(mod_oro55_podado.to(dev), xva_eval, yva_eval)
     etiq_55 = "paso05_poda_oro55_extremo"
-    prev_55 = cargar_previo_si_existe(etiq_55, cfg_oro55, args.device_val, forzar=args.forzar)
-    if prev_55 is not None:
-        _, res_55 = prev_55
-        todos_los_modelos.append((etiq_55, res_55))
-        logs_experimentos.append({"etiqueta": etiq_55, "desde_cache": True, "validacion": res_55})
-    else:
-        mod_oro55_podado, canales_oro55 = podar_red_separable(
-            modelo_origen=mod_mejor_62.to(dev),
-            cfg_origen=cfg_oro62,
-            cfg_destino=cfg_oro55,
-            x_calib=x_calib_poda,
-            bs=args.bs,
-        )
-        acc_post_poda_55 = evaluar_torch(mod_oro55_podado.to(dev), xva_eval, yva_eval)
-        print(
-            f"\n--- [{etiq_55}] Poda 0.62x -> 0.55x (canales={canales_oro55}) | "
-            f"recién podado: {100 * acc_post_poda_55:.2f}% | alpha={alpha_55}, T={temp_55} ---"
-        )
-        torch.manual_seed(args.seed)
-        sd_55, val_55, hist_55 = entrenar_modelo(
-            modelo=mod_oro55_podado,
-            xtr=xtr,
-            ytr=ytr,
-            xva=xva_eval,
-            yva=yva_eval,
-            epocas=args.epocas_ft,
-            lr=args.lr_ft,
-            wd=args.wd,
-            bs=args.bs,
-            teacher=prof_55,
-            alpha=alpha_55,
-            T=temp_55,
-            prefijo=etiq_55,
-        )
-        _, res_55 = guardar_validar_y_registrar(
-            etiqueta=etiq_55,
-            topologia=topologia_nombre,
-            cfg=cfg_oro55,
-            mejor_sd=sd_55,
-            mejor_val_float=val_55,
-            device_val=args.device_val,
-            extra={
-                "camino": "A_poda_oro55_extremo",
-                "factor_escala": ESCALON_ORO_55[0],
-                "acc_post_poda_sin_ft": round(acc_post_poda_55, 6),
-                "kd_alpha": alpha_55,
-                "kd_T": temp_55,
-                "origen": mejor_etiq_62,
-            },
-        )
-        todos_los_modelos.append((etiq_55, res_55))
-        logs_experimentos.append({"etiqueta": etiq_55, "historia": hist_55, "validacion": res_55})
+    print(
+        f"\n--- [{etiq_55}] Poda 0.62x -> 0.55x (canales={canales_oro55}) | "
+        f"recién podado: {100 * acc_post_poda_55:.2f}% | alpha={alpha_55}, T={temp_55} ---"
+    )
+    torch.manual_seed(args.seed)
+    sd_55, val_55, hist_55 = entrenar_modelo(
+        modelo=mod_oro55_podado,
+        xtr=xtr,
+        ytr=ytr,
+        xva=xva_eval,
+        yva=yva_eval,
+        epocas=args.epocas_ft,
+        lr=args.lr_ft,
+        wd=args.wd,
+        bs=args.bs,
+        teacher=prof_55,
+        alpha=alpha_55,
+        T=temp_55,
+        prefijo=etiq_55,
+    )
+    _, res_55 = guardar_validar_y_registrar(
+        etiqueta=etiq_55,
+        topologia=topologia_nombre,
+        cfg=cfg_oro55,
+        mejor_sd=sd_55,
+        mejor_val_float=val_55,
+        device_val=args.device_val,
+        extra={
+            "camino": "A_poda_oro55_extremo",
+            "factor_escala": ESCALON_ORO_55[0],
+            "acc_post_poda_sin_ft": round(acc_post_poda_55, 6),
+            "kd_alpha": alpha_55,
+            "kd_T": temp_55,
+            "origen": mejor_etiq_62,
+        },
+    )
+    todos_los_modelos.append((etiq_55, res_55))
+    logs_experimentos.append({"etiqueta": etiq_55, "historia": hist_55, "validacion": res_55})
 
     # -----------------------------------------------------------------------
     # CAMINO B: Entrenamiento desde cero de oro_0.62x (200 épocas, lr=0.1)
@@ -490,13 +425,6 @@ def main() -> int:
             args.T_suave,
         ),
     ]:
-        prev_sc = cargar_previo_si_existe(etiq_sc, cfg_oro62, args.device_val, forzar=args.forzar)
-        if prev_sc is not None:
-            _, res_sc = prev_sc
-            todos_los_modelos.append((etiq_sc, res_sc))
-            logs_experimentos.append({"etiqueta": etiq_sc, "descripcion": desc_sc, "desde_cache": True, "validacion": res_sc})
-            continue
-
         print(f"\n--- [{etiq_sc}] {desc_sc} ---")
         torch.manual_seed(args.seed)
         mod_sc = modelos.construir(cfg_oro62)
