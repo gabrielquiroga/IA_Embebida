@@ -143,6 +143,39 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
 
 ---
 
+## Paso 5 — Llegada a Oro: Poda Iterativa vs. Desde Cero y Ablación de KD (`paso05_arquitectura_oro.py`)
+
+**Estado de ejecución**: corrida parcial en Google Colab Pro GPU (`cuda`, semilla `0`, validación INT8 en CPU). Se completaron **6 de 7 modelos** (todos guardados en Drive junto con sus entradas en `historial.json`); el 7.º (`paso05_scratch_oro62_kd_suave`) quedó interrumpido en la época `50/200` (`val[512:] = 45,99 %`, mejor `48,02 %` en ep 48, `408 s`). Queda pendiente reanudar ese último experimento sin reentrenar ni recalibrar los 6 ya completados.
+
+### Verificación física de los candidatos Oro (`≤ 64,0 KB .espdl` | `≤ 16,0 KB RAM` | `≤ 2,0 M MACs`)
+
+| Arquitectura | Capas | Parámetros | `.espdl` | Pico RAM | MACs | Score | Cumple Oro |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `oro_0.62x` | 15 | 40.218 | 59,7 KB (`61.136 B`, overhead `20,4 KB`) | 13,5 KB | 1,33 M | 0,0367 | **OK** |
+| `oro_0.55x` | 15 | 32.542 | 51,9 KB (`53.184 B`, overhead `20,2 KB`) | 12,0 KB | 1,05 M | 0,0315 | **OK** |
+
+Desglose por etapa de `oro_0.62x` (`39.960` parámetros previos al folding de BN):
+- **Stem (`32×32`)**: 1 capa | `280` params (`0,7 %`) | `0,28 M` MACs (`20,8 %`) | `13,0 KB` RAM viva.
+- **Stage 1 (`16×16`)**: 4 capas | `1.320` params (`3,3 %`) | `0,32 M` MACs (`24,4 %`) | `13,5 KB` RAM viva *(pico global en `/features/features.2/f/f.1/f.1.0/Conv`)*.
+- **Stage 2 (`8×8`)**: 4 capas | `5.730` params (`14,3 %`) | `0,36 M` MACs (`27,1 %`) | `9,4 KB` RAM viva.
+- **Stage 3 (`4×4`)**: 5 capas | `22.530` params (`56,4 %`) | `0,36 M` MACs (`26,9 %`) | `4,7 KB` RAM viva.
+- **Clasificador (`fc`)**: 1 capa | `10.100` params (`25,3 %`) | `0,01 M` MACs (`0,8 %`) | `1,7 KB` RAM viva.
+
+### Hallazgos clave de la ablación en Oro
+
+1. **Todos los modelos completados acreditan Oro con margen holgado** (`≥ 52,00 %`): los 6 modelos terminados alcanzaron entre `54,14 %` y `57,80 %` INT8 en `val[512:]` (márgenes de `+2,14` a `+5,80` pts sobre el piso de `52,00 %`).
+2. **Camino A — Poda iterativa `0.72×` (`60,34 %` float) → `0.62×` (`4,95 %` recién podado, 50 ep FT, `lr = 0,03`)**:
+   - `paso05_poda_oro62_ce` (sin KD): `59,38 %` float → **`56,31 %` INT8** (caída `+3,07 pts`).
+   - `paso05_poda_oro62_kd_ta` (TA `paso04_iter2_plata_kd_r56`, `α = 0,5, T = 2,0`): `59,65 %` float → **`57,38 %` INT8** (caída `+2,27 pts`).
+   - `paso05_poda_oro62_kd_r56_suave` (`baseline_resnet56`, `α = 0,5, T = 2,0`): `59,43 %` float → **`57,80 %` INT8** (caída `+1,63 pts`, **mejor modelo Oro hasta el momento**, reduce casi a la mitad la pérdida de cuantización frente a CE y supera por `+5,80` pts la valla de Oro).
+   - `paso05_poda_oro62_kd_r56_fuerte` (`baseline_resnet56`, `α = 0,9, T = 4,0`): `58,51 %` float → **`56,26 %` INT8** (caída `+2,25 pts`, `-1,54 pts` INT8 respecto a KD suave y por debajo de CE en float). Confirma empíricamente el *Capacity Gap* en el régimen Oro (`40 K` parámetros). Además registró el aviso `UserWarning: Detected call of lr_scheduler.step() before optimizer.step()` al saltarse `GradScaler` FP16 el primer paso por *overflow* de gradiente amplificado con `T² = 16`.
+3. **Punto extremo de Pareto (`oro_0.55x`, `51,9 KB`, `score = 0,0315`)**: podado desde `0.72×` (`1,80 %` recién podado) y recuperado 50 ep con KD suave desde `baseline_resnet56` alcanza **`58,07 %` float / `54,14 %` INT8** (caída `+3,92 pts`), acreditando también **Oro** con `+2,14 pts` de margen y bajando el `score` a `0,0315`.
+4. **Camino B — Desde cero (200 ep, `lr = 0,1`)**:
+   - `paso05_scratch_oro62_ce`: `59,40 %` float → **`56,91 %` INT8** (caída `+2,50 pts`), supera en `+0,60 pts` INT8 a su par podado sin KD (`paso05_poda_oro62_ce`), aunque en `767 s` frente a `197 s`.
+   - `paso05_scratch_oro62_kd_suave`: interrumpido en época `50/200` (`48,02 %` mejor hasta ep 48, por delante del `45,37 %` que llevaba `scratch_oro62_ce` a esa misma altura); pendiente de completar en la reanudación de `paso05_arquitectura_oro.py`.
+
+---
+
 ## Resumen Acumulado de Experimentos (`val[512:]`, 4.488 imágenes)
 
 | Paso / Etiqueta | Capas | Parámetros | Pesos `.espdl` | Pico RAM | MACs | Acc Float (`val`) | Acc INT8 (`val`) | Caída INT8 | Niveles (`val`) | Score |
@@ -162,3 +195,9 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
 | `paso04_iter4_comp_b` (Paso 4, CPU) | 15 | 51.560 | 71,1 KB (`72.800 B`) | 15,5 KB | 1,72 M | 60,32 % | 56,97 % | +3,34 pts | ninguno *(puente a Oro: sólo +7,1 KB `.espdl`)* | 0,0443 |
 | `paso04_iter2_plata_kd_ta` (Paso 4, CPU) | 15 | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 63,21 % | 61,70 % | +1,52 pts | ninguno *(KD TA, a 0,30 pts de Plata)* | 0,0699 |
 | `paso04_iter2_plata_kd_r56` (Paso 4, CPU) | 15 | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 64,06 % | **62,14 %** | +1,92 pts | **Plata** *(margen +0,14 pts)* | 0,0699 |
+| `paso05_poda_oro62_ce` (Paso 5, CPU) | 15 | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 59,38 % | 56,31 % | +3,07 pts | **Oro** *(poda `0,62×` CE, margen +4,31 pts)* | 0,0367 |
+| `paso05_poda_oro62_kd_ta` (Paso 5, CPU) | 15 | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 59,65 % | 57,38 % | +2,27 pts | **Oro** *(poda `0,62×` KD TA, margen +5,38 pts)* | 0,0367 |
+| `paso05_poda_oro62_kd_r56_suave` (Paso 5, CPU) | 15 | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 59,43 % | **57,80 %** | +1,63 pts | **Oro** *(mejor Oro: KD `r56` suave, margen +5,80 pts)* | 0,0367 |
+| `paso05_poda_oro62_kd_r56_fuerte` (Paso 5, CPU) | 15 | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 58,51 % | 56,26 % | +2,25 pts | **Oro** *(KD `r56` fuerte `T=4, α=0,9` → Capacity Gap)* | 0,0367 |
+| `paso05_poda_oro55_extremo` (Paso 5, CPU) | 15 | 32.542 | 51,9 KB (`53.184 B`) | 12,0 KB | 1,05 M | 58,07 % | 54,14 % | +3,92 pts | **Oro** *(extremo `0,55×`, menor `score` hasta el momento)* | 0,0315 |
+| `paso05_scratch_oro62_ce` (Paso 5, CPU) | 15 | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 59,40 % | 56,91 % | +2,50 pts | **Oro** *(desde cero 200 ep CE, margen +4,91 pts)* | 0,0367 |
