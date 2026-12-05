@@ -111,6 +111,38 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
 
 ---
 
+## Paso 4 — Arquitectura Separable Agrandada, Poda Iterativa y Ablación de KD (`paso04_arquitectura_plata.py`)
+
+- **Objetivo**: Romper el techo de `ResNet` en Plata (`55,30 %` INT8) mediante convoluciones *depthwise separables* (`"dws"` / `"ir"`), aplicar los tips del docente (**agrandar la red inicial** y ejecutar **poda estructurada iterativa de ~15 % + FT**) registrando cada modelo para la frontera de Pareto (Regla 6), y realizar una comparación controlada entre `CE` y **KD suave (`T = 2,0, α = 0,5`)**.
+- **Resultados en Colab T4 + validación `esp-ppq` en CPU sobre `val[512:]` (11 modelos registrados)**:
+
+1. **Etapa 1 — Micro-NAS inicial (`4` topologías × `35` épocas `CE`, escala `1,00×`, `lr = 0,1`, `wd = 2e-4`)**:
+   - En **float**, lideró `hibrida_dws_ir_8x8` (`59,02 %`, gracias a sus atajos residuales en `8×8`), seguida de `dws_8x8_compacta` (`58,58 %`), `dws_4x4_ancha` (`58,53 %`) y `dws_8x8_profunda` (`57,91 %`).
+   - Al cuantizar a **INT8** con `esp-ppq`, aparecieron caídas severas en dos variantes: `dws_8x8_compacta` perdió **`+6,62` pts** (`51,96 %`) e `hibrida_dws_ir_8x8` perdió **`+4,28` pts** (`54,75 %`, coherente con `InvRes` usando `ReLU` sin cota junto a cuellos lineales sin activación en `modelos.py`, lo que estira la escala potencia de 2 *per-tensor*).
+   - Seleccionar por **Accuracy INT8 real** evitó esa trampa y eligió **`dws_4x4_ancha`** (`57,60 %` INT8, caída `+0,94` pts, `109,8 KB` `.espdl` con `21,5 KB` de overhead en `15` capas ≈ `1,43 KB/capa`, `22,0 KB` RAM, `3,02 M` MACs, `score = 0,0699`). En su desglose por etapa (`1,00×`), `Stage 3 (4×4)` + `Clasificador (fc)` concentran el **`80,4 %` de los parámetros**.
+
+2. **Etapa 2 — Semilla separable agrandada (`paso04_semilla`, escala `1,35×`, `200` épocas `CE`)**:
+   - `154.032` parámetros, `173,3 KB` `.espdl` (`177.472 B`), `29,5 KB` RAM, `5,17 M` MACs (`score = 0,1119`), logrando **`64,57 %` float** y **`64,06 %` INT8** (caída `+0,51` pts).
+   - Mostró excelente tolerancia a INT8 y sirvió como tronco sano y *Teacher Assistant*, aunque su techo float quedó ~`8` puntos debajo de `ResNet-56` porque los bloques `"dws"` puros carecen de atajos residuales y la bajada a `4×4` dejó capacidad de cómputo sin usar (`5,17 M` MACs).
+
+3. **Etapa 3 — Escalera de poda estructurada iterativa + FT (`4` escalones × `40` épocas `CE`, `lr = 0,03`)**:
+   - `paso04_iter1_bronce` (`1,15×`, `135,9 KB`, `25,5 KB` RAM, `3,89 M` MACs, `score = 0,0871`): cae a `8,20 %` sin FT y recupera a `62,75 %` float / `61,54 %` INT8 (`+1,20` pts).
+   - `paso04_iter2_plata` (`1,00×`, `109,8 KB`, `22,0 KB` RAM, `3,02 M` MACs, `score = 0,0699`): cae a `5,79 %` sin FT y recupera a `63,03 %` float / `60,81 %` INT8 (`+2,23` pts).
+   - `paso04_iter3_comp_a` (`0,85×`, `87,4 KB`, `18,5 KB` RAM, `2,27 M` MACs, `score = 0,0551`): cae a `3,81 %` sin FT y recupera a `61,05 %` float / `60,25 %` INT8 (`+0,80` pts).
+   - `paso04_iter4_comp_b` (`0,72×`, `71,1 KB`, `15,5 KB` RAM, `1,72 M` MACs, `score = 0,0443`): cae a `4,79 %` sin FT y recupera a `60,32 %` float / `56,97 %` INT8 (`+3,34` pts). **Hallazgo clave para el Paso 5**: este escalón ya cumple RAM (`≤ 16 KB`), MACs (`≤ 2 M`) y Accuracy INT8 (`≥ 52 %` con `+4,97` pts de margen) de **Oro**, faltando bajar apenas **`7,1 KB`** en `.espdl`.
+
+4. **Etapa 4 — Ablación controlada de KD suave (`T = 2,0, α = 0,5`) sobre `iter2_plata` (`1,00×`, mismo punto de partida recién podado `5,79 %`, `40` épocas, `lr = 0,03`)**:
+   - `CE` puro (`paso04_iter2_plata`): `63,03 %` float | `60,81 %` INT8 (`+2,23` pts).
+   - `KD` con *Teacher Assistant* cercano (`paso04_semilla`, `64,57 %` float → brecha de sólo `+1,5` pts): `63,21 %` float | `61,70 %` INT8 (`+0,89` pts vs `CE`).
+   - `KD` con `baseline_resnet56.pth` (`72,91 %` float → brecha informativa amplia domada con `T = 2,0, α = 0,5`): **`64,06 %` float (`+1,03` pts vs `CE`) | `62,14 %` INT8 (`+1,33` pts vs `CE`, caída INT8 `+1,92` pts)** → **acredita `Plata` en `val[512:]` con `score = 0,0699`** (`+6,84` pts sobre el techo de `ResNet` en Plata del Paso 3).
+
+### Diagnóstico crítico hacia los Pasos 5 y 6
+
+- **Oro muy bien encaminado**: continuar la poda iterativa desde `paso04_iter4_comp_b` (`71,1 KB`, `56,97 %` INT8) deja la meta física de Oro (`≤ 64 KB`) a un solo recorte suave.
+- **Paso 6 pasa de condicional a obligatorio (+ refuerzo de margen)**: aunque ya se cumplen **Bronce** (`paso03_resnet_bronce`, `63,19 %`) y **Plata** (`paso04_iter2_plata_kd_r56`, `62,14 %`) en `val[512:]`, ambos márgenes (`+0,19` y `+0,14` pts) son menores al desvío observado entre `val[512:]` y `test` (`~0,76` pts), y las redes separables pierden entre **`1,9` y `6,6` puntos en PTQ**. En el Paso 6 convendrá aplicar **`ReLU6` (`Clip(0, 6)`) + QAT (`torchao`) con KD suave (`T = 2,0, α = 0,5` desde `baseline_resnet56.pth`)** —evaluando también rescatar la rama `hibrida_dws_ir_8x8` con `ReLU6`— para consolidar `≥ 64,5 %` INT8 y blindar **Bronce, Plata y Competencia** juntos antes de evaluar `test`.
+
+---
+
 ## Resumen Acumulado de Experimentos (`val[512:]`, 4.488 imágenes)
 
 | Paso / Etiqueta | Capas | Parámetros | Pesos `.espdl` | Pico RAM | MACs | Acc Float (`val`) | Acc INT8 (`val`) | Caída INT8 | Niveles (`val`) | Score |
@@ -119,3 +151,14 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
 | `paso02_poda_directa` (Paso 2, CPU) | 22 | 115.054 | 154,2 KB (`157.888 B`) | 30,0 KB | 17,12 M | 61,48 % | 61,21 % | +0,27 pts | ninguno *(a 1,79 pts de Bronce)* | 0,1493 |
 | `paso03_resnet_bronce` (Paso 3, CPU) | 22 | 115.054 | 154,8 KB (`158.560 B`) | 30,0 KB | 17,12 M | 64,17 % | **63,19 %** | +0,98 pts | **Bronce** *(margen +0,19 pts)* | 0,1497 |
 | `paso03_resnet_plata` (Paso 3, CPU) | 16 | 47.060 | 75,7 KB (`77.472 B`) | 24,0 KB | 6,78 M | 56,08 % | 55,30 % | +0,78 pts | ninguno *(a 6,70 pts de Plata)* | 0,0668 |
+| `paso04_nas_dws_8x8_profunda` (Paso 4, CPU) | 15 | 62.052 | 81,5 KB (`83.456 B`) | 20,0 KB | 4,04 M | 57,91 % | 56,37 % | +1,54 pts | ninguno *(Micro-NAS 35 ep)* | 0,0590 |
+| `paso04_nas_dws_4x4_ancha` (Paso 4, CPU) | 15 | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 58,53 % | 57,60 % | +0,94 pts | ninguno *(Micro-NAS 35 ep, ganadora)* | 0,0699 |
+| `paso04_nas_dws_8x8_compacta` (Paso 4, CPU) | 13 | 55.100 | 72,1 KB (`73.872 B`) | 22,0 KB | 3,69 M | 58,58 % | 51,96 % | +6,62 pts | ninguno *(Micro-NAS 35 ep)* | 0,0527 |
+| `paso04_nas_hibrida_dws_ir_8x8` (Paso 4, CPU) | 18 | 80.428 | 105,9 KB (`108.464 B`) | 20,0 KB | 5,11 M | 59,02 % | 54,75 % | +4,28 pts | ninguno *(Micro-NAS 35 ep, mejor float)* | 0,0761 |
+| `paso04_semilla` (Paso 4, CPU) | 15 | 154.032 | 173,3 KB (`177.472 B`) | 29,5 KB | 5,17 M | 64,57 % | 64,06 % | +0,51 pts | ninguno *(semilla 1,35×, +13,3 KB s/Bronce)* | 0,1119 |
+| `paso04_iter1_bronce` (Paso 4, CPU) | 15 | 116.344 | 135,9 KB (`139.152 B`) | 25,5 KB | 3,89 M | 62,75 % | 61,54 % | +1,20 pts | ninguno *(poda 1,15× CE, a 1,46 pts Bronce)* | 0,0871 |
+| `paso04_iter2_plata` (Paso 4, CPU) | 15 | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 63,03 % | 60,81 % | +2,23 pts | ninguno *(poda 1,00× CE, a 1,19 pts Plata)* | 0,0699 |
+| `paso04_iter3_comp_a` (Paso 4, CPU) | 15 | 67.696 | 87,4 KB (`89.456 B`) | 18,5 KB | 2,27 M | 61,05 % | 60,25 % | +0,80 pts | ninguno *(poda 0,85× CE)* | 0,0551 |
+| `paso04_iter4_comp_b` (Paso 4, CPU) | 15 | 51.560 | 71,1 KB (`72.800 B`) | 15,5 KB | 1,72 M | 60,32 % | 56,97 % | +3,34 pts | ninguno *(puente a Oro: sólo +7,1 KB `.espdl`)* | 0,0443 |
+| `paso04_iter2_plata_kd_ta` (Paso 4, CPU) | 15 | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 63,21 % | 61,70 % | +1,52 pts | ninguno *(KD TA, a 0,30 pts de Plata)* | 0,0699 |
+| `paso04_iter2_plata_kd_r56` (Paso 4, CPU) | 15 | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 64,06 % | **62,14 %** | +1,92 pts | **Plata** *(margen +0,14 pts)* | 0,0699 |
