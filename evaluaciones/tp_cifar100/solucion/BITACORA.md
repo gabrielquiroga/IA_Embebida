@@ -221,6 +221,38 @@ Desglose por etapa de `oro_0.62x` (`39.960` parámetros previos al folding de BN
 
 ---
 
+## Paso 6b — Refuerzo Híbrido `DWS` + `Basic` (`paso06b_refuerzo_hibrido.py`)
+
+**Estado de ejecución**: completado (**3 de 3 modelos** en Google Colab Pro GPU `cuda`, semilla `0`, `200` épocas con KD suave `T = 2,0, α = 0,5` desde `baseline_resnet56.pth`, validación INT8 en CPU sobre `val[512:]`).
+
+### Motivación de diseño y desglose por etapa (`paso06b_hibrida_basic_plata`)
+
+- **Combinar lo mejor de ambas familias**: frente `"dws"` en `32×32 → 16×16` (`3,0 %` de los parámetros, `16,3 %` de los MACs, conteniendo el pico global de RAM en **`20,0–21,0 KB ≤ 24,0 KB`**) junto con bloques residuales `"basic"` densos (`groups=1` con `ReLU` post-suma) en `8×8` (`87,0 %` de los parámetros y `83,5 %` de los MACs en apenas `11,2 KB` de RAM viva), evitando el cuello lineal sin acotar de `InvRes`.
+- Desglose de `paso06b_hibrida_basic_plata` (`95.974` parámetros previos al folding de BN):
+  - **Stem (`32×32`)**: `1` capa | `448` params (`0,5 %`) | `0,44 M` MACs (`6,9 %`) | `19,0 KB` RAM viva.
+  - **Stage 1 (`16×16`)**: `4` capas | `2.376` params (`2,5 %`) | `0,60 M` MACs (`9,4 %`) | `20,0 KB` RAM viva.
+  - **Stage 2 (`8×8`)**: `9` capas | `83.450` params (`87,0 %`) | `5,33 M` MACs (`83,5 %`) | `11,2 KB` RAM viva.
+  - **Clasificador (`fc`)**: `1` capa | `9.700` params (`10,1 %`) | `0,01 M` MACs (`0,2 %`) | `6,1 KB` RAM viva.
+
+### Hallazgos clave del Paso 6b
+
+1. **`paso06b_hibrida_basic_plata` (`119,2 KB` `.espdl`, `20,0 KB` RAM, `6,38 M` MACs, `score = 0,0882`)**:
+   - Alcanzó `64,22 %` float y **`62,88 %` INT8**, convirtiéndose en el **nuevo campeón de Plata** en `val[512:]` (ampliando el margen de `+0,63` a **`+0,88 pts`** sobre `62,00 %`).
+   - Reemplazar `3 × InvRes` por `3 × Basic` en `8×8` redujo la caída PTQ de `+6,17 pts` (en `paso06_hibrida_relu6_kd`) a **`+1,34 pts`**.
+2. **`paso06b_hibrida_basic_bronce` (`149,5 KB` `.espdl`, `21,0 KB` RAM, `10,66 M` MACs, `score = 0,1211`)**:
+   - Alcanzó `66,62 %` float y **`63,93 %` INT8**, pasando a ser el **nuevo campeón de Bronce y Competencia** en `val[512:]` (multiplica casi por **`5×`** el margen sobre `63,00 %`, de `+0,19` a **`+0,93 pts`**, además de recortar un **`19 %`** el `score` respecto al `0,1497` de `paso03_resnet_bronce` y bajar la RAM de `30,0 KB` a `21,0 KB`).
+   - La caída residual de `+2,70 pts` respecto a float se explica porque las etapas iniciales de bajada de resolución (`32×32 → 16×16 → 8×8`) siguen usando bloques *depthwise* (`"dws"`), cuya cuantización *per-tensor* en las primeras capas propaga ruido al resto de la red.
+3. **`paso06b_hibrida_basic_comp` (`89,7 KB` `.espdl`, `20,0 KB` RAM, `4,66 M` MACs, `score = 0,0658`)**:
+   - Llegó a `62,50 %` float / `60,29 %` INT8 (caída `+2,21 pts`), aportando un punto adicional en la zona baja de la frontera de Pareto.
+
+### Selección cerrada en `val[512:]` previa a abrir `test` (Paso 7)
+
+- **`entrega/bronce.onnx`** ← `paso06b_hibrida_basic_bronce` (`63,93 %` INT8 `val`, margen **`+0,93 pts`**, `score = 0,1211`).
+- **`entrega/plata.onnx`** ← `paso06b_hibrida_basic_plata` (`62,88 %` INT8 `val`, margen **`+0,88 pts`**, `score = 0,0882`; acompañado en la frontera por `paso06_plata_qat` con `62,63 %` y `score = 0,0699`).
+- **`entrega/oro.onnx`** ← `paso05_scratch_oro62_kd_suave` (`58,16 %` INT8 `val`, margen **`+6,16 pts`**, `score = 0,0367`).
+
+---
+
 ## Resumen Acumulado de Experimentos (`val[512:]`, 4.488 imágenes)
 
 | Paso / Etiqueta | Capas | Parámetros | Pesos `.espdl` | Pico RAM | MACs | Acc Float (`val`) | Acc INT8 (`val`) | Caída INT8 | Niveles (`val`) | Score |
@@ -255,3 +287,6 @@ Desglose por etapa de `oro_0.62x` (`39.960` parámetros previos al folding de BN
 | `paso06_oro62_qat` (Paso 6, CPU) | 15 | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 60,03 % | 56,51 % | +3,52 pts | **Oro** *(QAT `ReLU`, margen +4,51 pts)* | 0,0367 |
 | `paso06_hibrida_relu6_kd` (Paso 6, CPU) | 18 | 80.428 | 122,1 KB (`125.072 B`) | 20,0 KB | 5,11 M | **66,93 %** | 60,76 % | +6,17 pts | ninguno *(mejor float comprimido; caída en `InvRes` lineal)* | 0,0847 |
 | `paso06_hibrida_relu6_qat` (Paso 6, CPU) | 18 | 80.428 | 122,1 KB (`125.072 B`) | 20,0 KB | 5,11 M | 66,49 % | 59,02 % | +7,46 pts | ninguno *(desacople *per-channel* vs *per-tensor*)* | 0,0847 |
+| `paso06b_hibrida_basic_comp` (Paso 6b, CPU) | 13 | 70.006 | 89,7 KB (`91.808 B`) | 20,0 KB | 4,66 M | 62,50 % | 60,29 % | +2,21 pts | ninguno *(DWS + `2× Basic` `8×8`, a 1,71 pts de Plata)* | 0,0658 |
+| `paso06b_hibrida_basic_plata` (Paso 6b, CPU) | 15 | 96.326 | 119,2 KB (`122.016 B`) | 20,0 KB | 6,38 M | 64,22 % | **62,88 %** | +1,34 pts | **Plata** *(campeón Plata: DWS + `3× Basic` `8×8`, margen +0,88 pts)* | 0,0882 |
+| `paso06b_hibrida_basic_bronce` (Paso 6b, CPU) | 15 | 126.086 | 149,5 KB (`153.040 B`) | 21,0 KB | 10,66 M | 66,62 % | **63,93 %** | +2,70 pts | **Bronce** *(campeón Bronce/Comp: margen +0,93 pts, -19% score)* | 0,1211 |
