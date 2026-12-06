@@ -181,6 +181,46 @@ Desglose por etapa de `oro_0.62x` (`39.960` parámetros previos al folding de BN
 
 ---
 
+## Paso 6 — Mitigación de Pérdida en INT8 y Blindaje de Márgenes (`paso06_mitigacion_int8.py`)
+
+**Estado de ejecución**: completado (**8 de 8 modelos** en Google Colab Pro GPU `cuda`, semilla `0`, validación INT8 en CPU; `torchao 0.18.0` instalado en `.venv` con `uv pip install --python .venv/bin/python --no-deps` y ejecutado con `uv run --no-sync` sin modificar `pyproject.toml` ni `uv.lock`).
+
+### Chequeo físico `ReLU` vs `ReLU6` (`≤ 128,0 KB .espdl` | `≤ 24,0 KB RAM` | `≤ 8,0 M MACs` para Plata)
+
+| Candidato | Activación | Capas | Parámetros | Pesos `.espdl` | Pico RAM | MACs | Score | Niveles físicos |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| `plata_1.00x (ReLU)` | `ReLU` | 15 | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 0,0699 | Bronce, Plata |
+| `plata_1.00x (ReLU6)` | `ReLU6` | 15 | 90.404 | 125,9 KB (`128.960 B`) | 22,0 KB | 3,02 M | 0,0784 | Bronce, Plata |
+| `comp_a_0.85x (ReLU6)` | `ReLU6` | 15 | 67.696 | 103,5 KB (`106.032 B`) | 18,5 KB | 2,27 M | 0,0636 | Bronce, Plata |
+| `oro_0.62x (ReLU)` | `ReLU` | 15 | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 0,0367 | Bronce, Plata, Oro |
+| `oro_0.62x (ReLU6)` | `ReLU6` | 15 | 40.218 | 75,9 KB (`77.712 B`) | 13,5 KB | 1,33 M | 0,0453 | Bronce, Plata *(excede `64,0 KB` de Oro)* |
+| `hibrida_1.00x (ReLU6)` | `ReLU6` | 18 | 80.428 | 122,1 KB (`125.072 B`) | 20,0 KB | 5,11 M | 0,0847 | Bronce, Plata |
+
+- **Hallazgo estructural del empaquetado `.espdl`**: aunque `Clip(0, 6)` es *in-place* en RAM (`0 B` adicionales) y `0` MACs, `esp-ppq` fusiona `Conv + Relu` en un único nodo mientras que serializa cada `Clip` como operador separado (~`1,15 KB` por capa, `+16,1–16,2 KB` en total en Flash). Esto hace inviable `ReLU6` dentro del tope de **Oro** (`75,9 KB > 64,0 KB`), pero sí permite usarlo dentro de **Plata** y **Competencia** (`≤ 128,0 KB`).
+
+### Hallazgos clave de Línea 1 y Línea 2
+
+1. **Ablación `2×2` en `plata_1.00x` y nuevo campeón de Plata (`paso06_plata_qat`)**:
+   - **QAT precondicionado puro (`10` ep, `lr = 1e-4` Adam + KD suave, `30` observadores *fake-quant*, manteniendo `ReLU`)**: redujo casi a la mitad la caída PTQ (`+1,92 → +1,00 pts`), elevando la accuracy INT8 de `62,14 %` a **`62,63 %` (`+0,49 pts`, margen `+0,63 pts` sobre `62,00 %`)** y manteniendo intactos `109,8 KB` `.espdl` y **`score = 0,0699`**.
+   - **`ReLU6` + `60` ep FT KD suave (`paso06_plata_relu6_kd`, partiendo de `63,19 %` float tras acotar sin FT)**: subió el float a `64,15 %` y el INT8 a `62,50 %` (caída `+1,65 pts`), pero con peor `score` (`0,0784`) por los `+16,1 KB` de `Clip`. Sumar QAT encima (`paso06_plata_relu6_qat`) dio `63,66 %` float / `62,12 %` INT8 (caída `+1,54 pts`).
+2. **Efecto en `comp_a_0.85x` (`score = 0,0636`)**:
+   - `paso06_comp_a_relu6_kd` elevó el float de `61,05 %` (`CE` en Paso 4) a **`62,66 %`**, cayendo a `60,18 %` INT8 (`+2,47 pts`); el QAT posterior (`paso06_comp_a_relu6_qat`) recortó casi `1` punto de caída (`+1,49 pts`, subiendo a **`60,94 %` INT8**), quedando a `1,06 pts` de Plata.
+3. **Desacople entre el cuantizador QAT (`torchao` x86 *per-channel*) y `esp-ppq` (`esp32s3` *per-tensor* potencia de 2)**:
+   - En `paso06_oro62_qat` la validación interna *fake-quant* midió `60,25 %`, pero tras hacer *strip* y recalibrar con `esp-ppq` bajó a `56,51 %` INT8 (`60,03 %` float, caída `+3,52 pts`, inferior al `58,16 %` de `paso05_scratch_oro62_kd_suave`).
+   - En `paso06_hibrida_relu6_qat` ocurrió el mismo fenómeno: `66,40 %` en *fake-quant* de `torchao` contra `59,02 %` en `esp-ppq` (caída `+7,46 pts`).
+   - **Explicación técnica**: `X86InductorQuantizer` entrena simulando escalas **por canal (*per-channel*) y en punto flotante**, permitiendo que distintos canales de una misma capa *depthwise* diverjan en amplitud sin penalización durante el QAT; al recalibrar `evaluar.py` con **una única escala potencia de 2 por tensor (*per-tensor*)** tras plegar `BatchNorm`, los canales de menor amplitud pierden resolución.
+4. **Línea 2 (`paso06_hibrida_relu6_kd`, `200` ep desde cero con `ReLU6` + KD suave)**:
+   - Alcanzó **`66,93 %` float** (la mayor accuracy float de todos los modelos comprimidos del TP, superando incluso en `+2,36 pts` a `paso04_semilla` de `173,3 KB`), confirmando cuánto aportan los atajos residuales en `8×8`.
+   - Sin embargo, aun con `ReLU6` cayó **`+6,17 pts`** en PTQ (`60,76 %` INT8) porque en `modelos.InvRes` la proyección `1×1` final es lineal (`act=False`), la suma residual acumulada `x + y` carece de acotamiento, y los `128` canales independientes de las `depthwise 3×3` expandidas sufren dispersión de escalas en los pesos plegados `W_fold` bajo cuantización *per-tensor* (a diferencia de los bloques `"basic"` con convoluciones densas `groups=1` y `ReLU` post-suma, cuya caída en `esp-ppq` fue siempre `< 1 pt`).
+
+### Estado consolidado de campeones en `val[512:]` al cierre del Paso 6
+
+- **Oro**: `paso05_scratch_oro62_kd_suave` (`58,16 %` INT8, margen **`+6,16 pts`**, `59,7 KB`, `13,5 KB` RAM, `1,33 M` MACs, `score = 0,0367`) → **blindado**.
+- **Plata**: `paso06_plata_qat` (`62,63 %` INT8, margen **`+0,63 pts`**, `109,8 KB`, `22,0 KB` RAM, `3,02 M` MACs, `score = 0,0699`).
+- **Bronce / Competencia**: `paso03_resnet_bronce` (`63,19 %` INT8, margen **`+0,19 pts`**, `154,8 KB`, `30,0 KB` RAM, `17,12 M` MACs, `score = 0,1497`).
+
+---
+
 ## Resumen Acumulado de Experimentos (`val[512:]`, 4.488 imágenes)
 
 | Paso / Etiqueta | Capas | Parámetros | Pesos `.espdl` | Pico RAM | MACs | Acc Float (`val`) | Acc INT8 (`val`) | Caída INT8 | Niveles (`val`) | Score |
@@ -207,3 +247,11 @@ Desglose por etapa de `oro_0.62x` (`39.960` parámetros previos al folding de BN
 | `paso05_poda_oro55_extremo` (Paso 5, CPU) | 15 | 32.542 | 51,9 KB (`53.184 B`) | 12,0 KB | 1,05 M | 58,07 % | 54,14 % | +3,92 pts | **Oro** *(extremo `0,55×`, menor `score` hasta el momento)* | 0,0315 |
 | `paso05_scratch_oro62_ce` (Paso 5, CPU) | 15 | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 59,40 % | 56,91 % | +2,50 pts | **Oro** *(desde cero 200 ep CE, margen +4,91 pts)* | 0,0367 |
 | `paso05_scratch_oro62_kd_suave` (Paso 5, CPU) | 15 | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 60,58 % | **58,16 %** | +2,43 pts | **Oro** *(campeón Oro: scratch 200 ep KD `r56` suave, margen +6,16 pts)* | 0,0367 |
+| `paso06_plata_qat` (Paso 6, CPU) | 15 | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 63,64 % | **62,63 %** | +1,00 pts | **Plata** *(campeón Plata: QAT `ReLU`, margen +0,63 pts)* | 0,0699 |
+| `paso06_plata_relu6_kd` (Paso 6, CPU) | 15 | 90.404 | 125,9 KB (`128.960 B`) | 22,0 KB | 3,02 M | 64,15 % | 62,50 % | +1,65 pts | **Plata** *(`ReLU6` + 60 ep KD suave, margen +0,50 pts)* | 0,0784 |
+| `paso06_plata_relu6_qat` (Paso 6, CPU) | 15 | 90.404 | 125,9 KB (`128.960 B`) | 22,0 KB | 3,02 M | 63,66 % | 62,12 % | +1,54 pts | **Plata** *(`ReLU6` + KD + QAT, margen +0,12 pts)* | 0,0784 |
+| `paso06_comp_a_relu6_kd` (Paso 6, CPU) | 15 | 67.696 | 103,5 KB (`106.032 B`) | 18,5 KB | 2,27 M | 62,66 % | 60,18 % | +2,47 pts | ninguno *(`0,85×` `ReLU6` + 60 ep KD suave)* | 0,0636 |
+| `paso06_comp_a_relu6_qat` (Paso 6, CPU) | 15 | 67.696 | 103,5 KB (`106.032 B`) | 18,5 KB | 2,27 M | 62,43 % | 60,94 % | +1,49 pts | ninguno *(`0,85×` `ReLU6` + QAT, recorta caída)* | 0,0636 |
+| `paso06_oro62_qat` (Paso 6, CPU) | 15 | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 60,03 % | 56,51 % | +3,52 pts | **Oro** *(QAT `ReLU`, margen +4,51 pts)* | 0,0367 |
+| `paso06_hibrida_relu6_kd` (Paso 6, CPU) | 18 | 80.428 | 122,1 KB (`125.072 B`) | 20,0 KB | 5,11 M | **66,93 %** | 60,76 % | +6,17 pts | ninguno *(mejor float comprimido; caída en `InvRes` lineal)* | 0,0847 |
+| `paso06_hibrida_relu6_qat` (Paso 6, CPU) | 18 | 80.428 | 122,1 KB (`125.072 B`) | 20,0 KB | 5,11 M | 66,49 % | 59,02 % | +7,46 pts | ninguno *(desacople *per-channel* vs *per-tensor*)* | 0,0847 |
