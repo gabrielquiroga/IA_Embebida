@@ -225,15 +225,20 @@ def _dibujar_con_matplotlib(
                 label=lbl,
             )
 
-        # Frontera de Pareto
+        # Frontera de Pareto (escalonada: where="post" porque X se minimiza y Y se maximiza)
         accs = [100.0 * it["acc_int8"] for it in items]
         scores = [it["score"] for it in items]
         idx_pf = pareto_front(accs, scores)
-        pf = sorted([items[i] for i in idx_pf], key=lambda x: x["score"])
-        ax.plot(
-            [p["score"] for p in pf],
-            [100.0 * p["acc_int8"] for p in pf],
-            "-",
+        pf = sorted([items[i] for i in idx_pf], key=lambda x: (x["score"], x["acc_int8"]))
+        pf_x = [p["score"] for p in pf]
+        pf_y = [100.0 * p["acc_int8"] for p in pf]
+        if pf_x:
+            pf_x = [pf_x[0], *pf_x, 1.35]   # 1.35 coincide con ax.set_xlim(..., 1.35)
+            pf_y = [50.0, *pf_y, pf_y[-1]]   # 50.0 coincide con ax.set_ylim(50.0, ...)
+        ax.step(
+            pf_x,
+            pf_y,
+            where="post",
             color="#222222",
             linewidth=1.8,
             alpha=0.85,
