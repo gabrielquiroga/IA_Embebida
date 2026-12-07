@@ -60,6 +60,31 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
 4. **Tolerancia a PTQ y línea de base en `val[512:]`**:
    - En CPU sobre las `4.488` imágenes de `val[512:]`, el baseline obtiene **`72,91 %` float** y **`72,59 %` INT8** (caída de apenas `0,31` puntos al cuantizar con `esp-ppq`). Respecto al `71,83 %` oficial en `test`, `val[512:]` mide ~`0,76` puntos arriba, por lo que tomaremos como margen de seguridad apuntar ~`0,8–1,0` punto por encima del mínimo de cada nivel en `val[512:]`.
 
+### Reglas de estimación deducidas y dimensionamiento máximo de ResNet básica
+
+De las mediciones anteriores se desprenden tres reglas rápidas para acotar arquitecturas antes de entrenar o exportar:
+
+- **Pico de RAM viva (INT8, `1 B/activación`, `ReLU`/`BN` *in-place*)**: cada canal ocupa `1,00 KB` en `32×32`, `0,25 KB` en `16×16`, `0,0625 KB` en `8×8` y `0,0156 KB` en `4×4`.
+  - Capa secuencial sin atajo (`Stem`, `DWS`): `C_in · HW_in + C_out · HW_out` (ej. `Stem` `3 → 16` en `32×32`: `3 + 16 = 19,0 KB`).
+  - Bloque `Basic` (`s=1`): **`3 · C · HW`** (atajo + `c1` + `c2`).
+  - Bloque `Basic` de transición (`s=2`): **`C_in · HW_in + 2 · C_out · HW_out`** (ej. `Stage 2`: `16 + 2 × 8 = 32,0 KB`).
+- **Peso en Flash (`.espdl`)**: **`Tamaño_espdl (KB) ≈ Parámetros / 1024 + 1,9 · L`**, donde en una `ResNet` clásica `(C1, C2, C3) × n` hay `L = 6n + 4` capas con peso (`stem` + `6n` convs `3×3` + `2` atajos `1×1` + `fc`), cada bloque `Basic` aporta ~`18 · C²` B y `fc` aporta ~`0,1 · C_final` KB.
+- **MACs**: **`MACs_capa = Parámetros_sin_bias × (H_out · W_out)`** (`1.024 / 256 / 64 / 16` MACs por parámetro en `32×32 / 16×16 / 8×8 / 4×4`). En una `ResNet` `(C1, C2, C3) × n`:
+  - **`MACs ≈ 18 · n · (1024 · C1² + 256 · C2² + 64 · C3²)`**, que en proporción `1 : 2 : 4` se reduce a **`≈ 0,0553 · n · C1² M`** (ej. baseline `C1 = 16, n = 9`: `127,4 M` est. vs. `125,75 M` real).
+
+**Procedimiento de dimensionamiento para la `ResNet` básica máxima `(C1, C2, C3) × n`**:
+1. **RAM fija `C1`**: por el pico `3 · C1 KB` en `32×32`, resulta **`C1 ≤ floor(RAM_max / 3)`**.
+2. **MACs y `.espdl` fijan `n`**: se elige el mayor entero `n` que satisfaga `0,0553 · n · C1² ≤ MACs_max` y `Parámetros/1024 + 1,9 · (6n + 4) ≤ Pesos_max`.
+3. **Ajuste asimétrico en `C2`/`C3`**: si queda margen libre en MACs o Flash, se ensanchan `C2` o `C3` sin mover `C1` (manteniendo intacto el pico de RAM en `32×32`).
+
+| Nivel (topes) | Paso 1: `C1` por RAM | Paso 2: descarte de `n` superior | Configuración máxima viable (`L` capas) | Parámetros | `.espdl` est. *(real)* | Pico RAM | MACs | Cuello activo |
+|---|---|---|---|---:|---:|---:|---:|---|
+| **Bronce** (`160 KB` / `32 KB` / `30 M`) | `⌊32/3⌋ = 10` | `n = 4` `(10,20,40)×4` cumple MACs (`21,58 M`), pero excede `.espdl` (`~197,4 KB`) | `(10, 20, 40) × 3` → ajuste **`(10, 22, 40) × 3`** (`L = 22`) | `114.622` *(115.054 fold)* | `153,7 KB` *(`154,2 KB`)* | `30,0 KB` | `17,12 M` | **RAM + `.espdl`** |
+| **Plata** (`128 KB` / `24 KB` / `8 M`) | `⌊24/3⌋ = 8` | `n = 3` `(8,16,32)×3` entra en `.espdl` (`~111,2 KB`), pero excede MACs (`10,32 M`) | **`(8, 16, 32) × 2`** (`L = 16`) *(máx. asimétrico: `(8, 18, 36) × 2` → `87,0 KB`, `7,85 M`)* | `46.836` *(47.060 fold)* | `76,1 KB` *(`75,7 KB`)* | `24,0 KB` | `6,78 M` | **RAM + MACs** |
+| **Oro** (`64 KB` / `16 KB` / `2 M`) | `⌊16/3⌋ = 5` | `n = 2` `(5,10,20)×2` excede MACs (`2,70 M > 2,0 M`) | **`(5, 10, 20) × 1`** (`L = 10`) o **`(4, 8, 16) × 2`** (`L = 16`) | `9.720` / `12.652` | `28,5 KB` / `42,8 KB` | `15,0 KB` / `12,0 KB` | `1,32 M` / `1,75 M` | **RAM + MACs** |
+
+Esta acotación analítica anticipa desde el Paso 1 por qué `(10, 22, 40) × 3` constituye el techo natural de `ResNet` clásica en Bronce, mientras que en Plata y Oro la combinación de `RAM` (`3 · C1`) y `MACs` estrangula a `ResNet` `Basic` a apenas `47 K` y `10–13 K` parámetros, motivando la migración posterior a bloques separables (`DWS`).
+
 ---
 
 ## Paso 2 — Poda Estructurada Directa + *Fine-Tuning* Simple (`paso02_pruning.py`)
