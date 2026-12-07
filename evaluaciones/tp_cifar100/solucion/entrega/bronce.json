@@ -1,15 +1,19 @@
 {
   "modelo": "bronce.onnx",
-  "parametros": 126086,
-  "macs": 10662016,
-  "pico_activaciones_bytes": 21504,
-  "pico_en": "Conv /features/features.2/c2/c2.0/Conv",
-  "pesos_bytes": 153040,
-  "acc_int8": 0.6275,
-  "acc_float": 0.6485,
-  "niveles": [],
-  "nivel": null,
-  "compite": false,
-  "score": 0.12113621089722891,
-  "tiempo_eval_seg": 22.8
+  "parametros": 115054,
+  "macs": 17120160,
+  "pico_activaciones_bytes": 30720,
+  "pico_en": "Conv /features/features.1/c2/c2.0/Conv",
+  "pesos_bytes": 156528,
+  "acc_int8": 0.6427,
+  "acc_float": 0.6464,
+  "niveles": [
+    "Bronce"
+  ],
+  "nivel": "Bronce",
+  "compite": true,
+  "score": 0.1486086625727303,
+  "tiempo_eval_seg": 45.4,
+  "etiqueta_origen": "paso06c_scratch_resnet_cifar",
+  "nivel_objetivo": "Bronce"
 }

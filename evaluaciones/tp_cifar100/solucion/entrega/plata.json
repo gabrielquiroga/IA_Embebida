@@ -13,5 +13,7 @@
   "nivel": "Plata",
   "compite": false,
   "score": 0.08816085111689906,
-  "tiempo_eval_seg": 23.2
+  "tiempo_eval_seg": 22.2,
+  "etiqueta_origen": "paso06b_hibrida_basic_plata",
+  "nivel_objetivo": "Plata"
 }

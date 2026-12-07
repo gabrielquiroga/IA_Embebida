@@ -1,21 +1,23 @@
 {
   "entregas_oficiales": {
     "Bronce": {
-      "etiqueta_origen": "paso06b_hibrida_basic_bronce",
-      "val_acc_int8": 0.63926,
+      "etiqueta_origen": "paso06c_scratch_resnet_cifar",
+      "val_acc_int8": 0.650624,
       "modelo": "bronce.onnx",
-      "parametros": 126086,
-      "macs": 10662016,
-      "pico_activaciones_bytes": 21504,
-      "pico_en": "Conv /features/features.2/c2/c2.0/Conv",
-      "pesos_bytes": 153040,
-      "acc_int8": 0.6275,
-      "acc_float": 0.6485,
-      "niveles": [],
-      "nivel": null,
-      "compite": false,
-      "score": 0.12113621089722891,
-      "tiempo_eval_seg": 22.8,
+      "parametros": 115054,
+      "macs": 17120160,
+      "pico_activaciones_bytes": 30720,
+      "pico_en": "Conv /features/features.1/c2/c2.0/Conv",
+      "pesos_bytes": 156528,
+      "acc_int8": 0.6427,
+      "acc_float": 0.6464,
+      "niveles": [
+        "Bronce"
+      ],
+      "nivel": "Bronce",
+      "compite": true,
+      "score": 0.1486086625727303,
+      "tiempo_eval_seg": 45.4,
       "nivel_objetivo": "Bronce"
     },
     "Plata": {
@@ -35,7 +37,7 @@
       "nivel": "Plata",
       "compite": false,
       "score": 0.08816085111689906,
-      "tiempo_eval_seg": 23.2,
+      "tiempo_eval_seg": 22.2,
       "nivel_objetivo": "Plata"
     },
     "Oro": {
@@ -55,7 +57,7 @@
       "nivel": "Oro",
       "compite": false,
       "score": 0.03672917770069629,
-      "tiempo_eval_seg": 12.7,
+      "tiempo_eval_seg": 13.1,
       "nivel_objetivo": "Oro"
     }
   },
@@ -112,7 +114,7 @@
       "tiempo_eval_seg": 45.5,
       "etiqueta": "paso03_resnet_bronce",
       "descripcion": "ResNet iter. Bronce (Paso 3)",
-      "en_pareto_test": true
+      "en_pareto_test": false
     },
     {
       "modelo": "paso03_resnet_plata.onnx",
@@ -295,7 +297,7 @@
       "nivel": "Oro",
       "compite": false,
       "score": 0.03672917770069629,
-      "tiempo_eval_seg": 12.7,
+      "tiempo_eval_seg": 13.1,
       "etiqueta_origen": "paso05_scratch_oro62_kd_suave",
       "nivel_objetivo": "Oro",
       "etiqueta": "paso05_scratch_oro62_kd_suave",
@@ -337,7 +339,7 @@
       "nivel": "Plata",
       "compite": false,
       "score": 0.08816085111689906,
-      "tiempo_eval_seg": 23.2,
+      "tiempo_eval_seg": 22.2,
       "etiqueta_origen": "paso06b_hibrida_basic_plata",
       "nivel_objetivo": "Plata",
       "etiqueta": "paso06b_hibrida_basic_plata",
@@ -345,7 +347,7 @@
       "en_pareto_test": false
     },
     {
-      "modelo": "bronce.onnx",
+      "modelo": "paso06b_hibrida_basic_bronce.onnx",
       "parametros": 126086,
       "macs": 10662016,
       "pico_activaciones_bytes": 21504,
@@ -357,11 +359,125 @@
       "nivel": null,
       "compite": false,
       "score": 0.12113621089722891,
-      "tiempo_eval_seg": 22.8,
-      "etiqueta_origen": "paso06b_hibrida_basic_bronce",
-      "nivel_objetivo": "Bronce",
+      "tiempo_eval_seg": 24.9,
       "etiqueta": "paso06b_hibrida_basic_bronce",
       "descripcion": "Híbrida DWS+Basic Bronce (6b)",
+      "en_pareto_test": false
+    },
+    {
+      "modelo": "paso06c_poda_r56_e1.onnx",
+      "parametros": 525486,
+      "macs": 78270944,
+      "pico_activaciones_bytes": 43008,
+      "pico_en": "Conv /features/features.1/c2/c2.0/Conv",
+      "pesos_bytes": 614544,
+      "acc_int8": 0.7098,
+      "acc_float": 0.7166,
+      "niveles": [],
+      "nivel": null,
+      "compite": false,
+      "score": 0.627409099057438,
+      "tiempo_eval_seg": 137.3,
+      "etiqueta": "paso06c_poda_r56_e1",
+      "descripcion": "ResNet poda e1 (14,30,56)x7 (6c)",
+      "en_pareto_test": true
+    },
+    {
+      "modelo": "paso06c_poda_r56_e2.onnx",
+      "parametros": 276110,
+      "macs": 41166528,
+      "pico_activaciones_bytes": 36864,
+      "pico_en": "Conv /features/features.1/c2/c2.0/Conv",
+      "pesos_bytes": 340784,
+      "acc_int8": 0.6816,
+      "acc_float": 0.6883,
+      "niveles": [],
+      "nivel": null,
+      "compite": false,
+      "score": 0.3390230283678274,
+      "tiempo_eval_seg": 81.5,
+      "etiqueta": "paso06c_poda_r56_e2",
+      "descripcion": "ResNet poda e2 (12,26,48)x5 (6c)",
+      "en_pareto_test": true
+    },
+    {
+      "modelo": "paso06c_poda_r56_e3.onnx",
+      "parametros": 185676,
+      "macs": 27676976,
+      "pico_activaciones_bytes": 33792,
+      "pico_en": "Conv /features/features.1/c2/c2.0/Conv",
+      "pesos_bytes": 238432,
+      "acc_int8": 0.6562,
+      "acc_float": 0.6634,
+      "niveles": [],
+      "nivel": null,
+      "compite": false,
+      "score": 0.2327249651539704,
+      "tiempo_eval_seg": 61.6,
+      "etiqueta": "paso06c_poda_r56_e3",
+      "descripcion": "ResNet poda e3 (11,24,44)x4 (6c)",
+      "en_pareto_test": true
+    },
+    {
+      "modelo": "paso06c_poda_resnet_bronce.onnx",
+      "parametros": 115054,
+      "macs": 17120160,
+      "pico_activaciones_bytes": 30720,
+      "pico_en": "Conv /features/features.1/c2/c2.0/Conv",
+      "pesos_bytes": 156528,
+      "acc_int8": 0.6384,
+      "acc_float": 0.6436,
+      "niveles": [
+        "Bronce"
+      ],
+      "nivel": "Bronce",
+      "compite": true,
+      "score": 0.1486086625727303,
+      "tiempo_eval_seg": 44.5,
+      "etiqueta": "paso06c_poda_resnet_bronce",
+      "descripcion": "ResNet poda Bronce KD suave (6c)",
+      "en_pareto_test": false
+    },
+    {
+      "modelo": "paso06c_scratch_resnet_s2.onnx",
+      "parametros": 120838,
+      "macs": 14195616,
+      "pico_activaciones_bytes": 25600,
+      "pico_en": "Conv /features/features.1/c1/c1.0/Conv",
+      "pesos_bytes": 151440,
+      "acc_int8": 0.6463,
+      "acc_float": 0.6479,
+      "niveles": [
+        "Bronce"
+      ],
+      "nivel": "Bronce",
+      "compite": true,
+      "score": 0.13436265954410248,
+      "tiempo_eval_seg": 27.6,
+      "etiqueta": "paso06c_scratch_resnet_s2",
+      "descripcion": "ResNet S2 16 capas Bronce (6c)",
+      "en_pareto_test": true
+    },
+    {
+      "modelo": "bronce.onnx",
+      "parametros": 115054,
+      "macs": 17120160,
+      "pico_activaciones_bytes": 30720,
+      "pico_en": "Conv /features/features.1/c2/c2.0/Conv",
+      "pesos_bytes": 156528,
+      "acc_int8": 0.6427,
+      "acc_float": 0.6464,
+      "niveles": [
+        "Bronce"
+      ],
+      "nivel": "Bronce",
+      "compite": true,
+      "score": 0.1486086625727303,
+      "tiempo_eval_seg": 45.4,
+      "etiqueta_origen": "paso06c_scratch_resnet_cifar",
+      "nivel_objetivo": "Bronce",
+      "etiqueta": "paso06c_scratch_resnet_cifar",
+      "descripcion": "ResNet (10,22,40)x3 Bronce (6c)",
       "en_pareto_test": false
     }
   ]

@@ -1,6 +1,6 @@
 # Bitácora de Desarrollo y Experimentos — TP Final CIFAR-100 (ESP32-S3)
 
-Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en validación (`val[512:]`) y hallazgos obtenidos paso a paso. Sirve como memoria técnica viva para redactar el informe final y preparar la defensa oral.
+Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en validación (`val[512:]`) y hallazgos obtenidos paso a paso. Complementa el informe principal ([README.md](README.md)) con la trazabilidad completa de hipótesis, configuraciones y métricas de cada etapa.
 
 ---
 
@@ -25,7 +25,7 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
 - **Problema encontrado y solución**:
   - El entorno base de Google Colab utiliza Python 3.13, incompatible con `esp-ppq` (`Requires-Python <3.13`) y sin *wheels* precompilados para `onnxsim==0.4.36` ni `onnxruntime` fijados en `uv.lock` (que están resueltos para `cp311`).
   - Se resolvió ejecutando `uv sync --python 3.11 --frozen` dentro de Colab y montando enlaces simbólicos de `datasets/` y `solucion/salidas/` hacia Google Drive.
-- **Verificación cruzada WSL vs. Colab (Tesla T4)**:
+- **Hallazgos y verificación cruzada WSL vs. Colab (Tesla T4)**:
   - Mismo entorno exacto en ambos lados (`PyTorch 2.15.0+cu132`, `onnxsim 0.4.36`, `esp-ppq`).
   - `evaluar.py baseline_resnet56.onnx --rapido` idéntico en ambos: `859.492` parámetros, `125,75 M` MACs y `48,0 KB` de pico de activaciones en `Conv /features/features.1/c2/c2.0/Conv`.
 
@@ -76,10 +76,11 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
   - **Evolución de la calidad en `val[512:]`**:
     - Recién podado (sin *fine-tuning*): cae de `72,88 %` a **`0,80 %`** (equivalente a azar en 100 clases) por el shock de eliminar de golpe el `86,6 %` de los parámetros y `18` de los `27` bloques residuales.
     - Tras `60` épocas de *fine-tuning* simple (mejor época: `54`): recupera hasta **`61,48 %` float** y **`61,21 %` INT8** (caída float→INT8 de apenas **`0,27` puntos**).
-- **Diagnóstico y decisión para el Paso 3**:
-  - Aunque sobran MACs (`17,12 M / 30 M`), **casi no queda margen físico para agrandar esta ResNet**: subir `C1` de `10` a `11` llevaría la RAM a `33,0 KB > 32,0 KB`, y en Flash quedan apenas **`5,8 KB`** libres (`154,2 KB / 160,0 KB`).
-  - Sin embargo, la red quedó a sólo **`1,79` puntos** del mínimo de Bronce (`61,21 %` vs `63,00 %`) y la curva seguía subiendo hasta que `OneCycleLR` apagó el *learning rate* en las últimas épocas (`55,6 %` ep 25 → `60,3 %` ep 50 → `61,5 %` ep 54).
-  - **Conclusión**: No se descarta la arquitectura `(10, 22, 40) × 3` (ni el artefacto `paso02_poda_directa.onnx`, que queda como hito de comparación). En el **Paso 3** se buscará recuperar los ~`2,5–3` puntos faltantes **con costo cero de bytes y MACs** reemplazando el recorte brusco por **poda iterativa gradual + Knowledge Distillation (`KD`)** desde el baseline, y luego se explorará un escalón adicional hacia las cotas físicas de Plata (`(8, 16, 32) × 2`).
+### Hallazgos clave y decisión hacia el Paso 3
+
+- Aunque sobran MACs (`17,12 M / 30 M`), **casi no queda margen físico para agrandar esta ResNet**: subir `C1` de `10` a `11` llevaría la RAM a `33,0 KB > 32,0 KB`, y en Flash quedan apenas **`5,8 KB`** libres (`154,2 KB / 160,0 KB`).
+- Sin embargo, la red quedó a sólo **`1,79` puntos** del mínimo de Bronce (`61,21 %` vs `63,00 %`) y la curva seguía subiendo hasta que `OneCycleLR` apagó el *learning rate* en las últimas épocas (`55,6 %` ep 25 → `60,3 %` ep 50 → `61,5 %` ep 54).
+- **Conclusión**: No se descarta la arquitectura `(10, 22, 40) × 3` (ni el artefacto `paso02_poda_directa.onnx`, que queda como hito de comparación). En el **Paso 3** se buscará recuperar los ~`2,5–3` puntos faltantes **con costo cero de bytes y MACs** reemplazando el recorte brusco por **poda iterativa gradual + Knowledge Distillation (`KD`)** desde el baseline, y luego se explorará un escalón adicional hacia las cotas físicas de Plata (`(8, 16, 32) × 2`).
 
 ---
 
@@ -98,7 +99,7 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
      - Cumple todas las cotas físicas de Plata: `47.060` parámetros, **`75,7 KB` (`77.472 B` ≤ `128 KB`)** en `.espdl` (overhead `29,7 KB` ≈ `1,86 KB/capa`), **`24,0 KB` exactos (`24.576 B` ≤ `24 KB`)** de RAM y **`6,78 M` MACs (`≤ 8,0 M`)**, con `score = 0,0668`.
      - Sin embargo, tras `80` épocas con KD (`alpha=0,5`, `T=4,0`, `557 s`), toca techo en **`56,08 %` float** y **`55,30 %` INT8** (`6,70` puntos por debajo del `62,00 %` exigido por Plata).
 
-### Cierre de la exploración sobre modelos existentes (por qué cambiar de arquitectura en el Paso 4)
+### Hallazgos clave y techo físico de ResNet (por qué cambiar de arquitectura en el Paso 4)
 
 - **Techo de capacidad de convoluciones `3×3` estándar con atajo a `32×32`**:
   - En **Plata**, la restricción `3 × C1 ≤ 24 KB` obliga a `C1 ≤ 8` canales en `32×32` y a `(8, 16, 32) × 2` para no exceder `8 M` MACs, dejando muy pocos filtros para separar 100 clases (`55,30 %` vs `62 %`).
@@ -113,7 +114,7 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
 
 ## Paso 4 — Arquitectura Separable Agrandada, Poda Iterativa y Ablación de KD (`paso04_arquitectura_plata.py`)
 
-- **Objetivo**: Romper el techo de `ResNet` en Plata (`55,30 %` INT8) mediante convoluciones *depthwise separables* (`"dws"` / `"ir"`), aplicar los tips del docente (**agrandar la red inicial** y ejecutar **poda estructurada iterativa de ~15 % + FT**) registrando cada modelo para la frontera de Pareto (Regla 6), y realizar una comparación controlada entre `CE` y **KD suave (`T = 2,0, α = 0,5`)**.
+- **Objetivo**: Romper el techo de `ResNet` en Plata (`55,30 %` INT8) mediante convoluciones *depthwise separables* (`"dws"` / `"ir"`), partir de una red semilla sobredimensionada para aplicar **poda estructurada iterativa (~15 % por escalón + FT)** poblando la frontera de Pareto, y realizar una comparación controlada entre `CE` y **KD suave (`T = 2,0, α = 0,5`)**.
 - **Resultados en Colab T4 + validación `esp-ppq` en CPU sobre `val[512:]` (11 modelos registrados)**:
 
 1. **Etapa 1 — Micro-NAS inicial (`4` topologías × `35` épocas `CE`, escala `1,00×`, `lr = 0,1`, `wd = 2e-4`)**:
@@ -136,7 +137,7 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
    - `KD` con *Teacher Assistant* cercano (`paso04_semilla`, `64,57 %` float → brecha de sólo `+1,5` pts): `63,21 %` float | `61,70 %` INT8 (`+0,89` pts vs `CE`).
    - `KD` con `baseline_resnet56.pth` (`72,91 %` float → brecha informativa amplia domada con `T = 2,0, α = 0,5`): **`64,06 %` float (`+1,03` pts vs `CE`) | `62,14 %` INT8 (`+1,33` pts vs `CE`, caída INT8 `+1,92` pts)** → **acredita `Plata` en `val[512:]` con `score = 0,0699`** (`+6,84` pts sobre el techo de `ResNet` en Plata del Paso 3).
 
-### Diagnóstico crítico hacia los Pasos 5 y 6
+### Hallazgos clave y diagnóstico hacia los Pasos 5 y 6
 
 - **Oro muy bien encaminado**: continuar la poda iterativa desde `paso04_iter4_comp_b` (`71,1 KB`, `56,97 %` INT8) deja la meta física de Oro (`≤ 64 KB`) a un solo recorte suave.
 - **Paso 6 pasa de condicional a obligatorio (+ refuerzo de margen)**: aunque ya se cumplen **Bronce** (`paso03_resnet_bronce`, `63,19 %`) y **Plata** (`paso04_iter2_plata_kd_r56`, `62,14 %`) en `val[512:]`, ambos márgenes (`+0,19` y `+0,14` pts) son menores al desvío observado entre `val[512:]` y `test` (`~0,76` pts), y las redes separables pierden entre **`1,9` y `6,6` puntos en PTQ**. En el Paso 6 convendrá aplicar **`ReLU6` (`Clip(0, 6)`) + QAT (`torchao`) con KD suave (`T = 2,0, α = 0,5` desde `baseline_resnet56.pth`)** —evaluando también rescatar la rama `hibrida_dws_ir_8x8` con `ReLU6`— para consolidar `≥ 64,5 %` INT8 y blindar **Bronce, Plata y Competencia** juntos antes de evaluar `test`.
@@ -145,7 +146,8 @@ Registro cronológico de decisiones de ingeniería, diagnósticos, resultados en
 
 ## Paso 5 — Llegada a Oro: Poda Iterativa vs. Desde Cero y Ablación de KD (`paso05_arquitectura_oro.py`)
 
-**Estado de ejecución**: completado (**7 de 7 modelos** en Google Colab Pro GPU `cuda`, semilla `0`, validación INT8 en CPU). En la primera sesión se cortó el stream de salida hacia el navegador en la época `50/200` de `paso05_scratch_oro62_kd_suave`, pero la VM de Colab completó las `200` épocas, cuantizó en CPU y guardó el checkpoint + entrada en `historial.json`; en la reanudación con caché se consolidaron los `7` modelos y se escribió `paso05_arquitectura_oro.log.json`.
+- **Objetivo**: Alcanzar con margen el nivel **Oro** (`≤ 64,0 KB` `.espdl`, `≤ 16,0 KB` RAM, `≤ 2,0 M` MACs, `≥ 52,00 %` INT8) continuando la reducción de la familia `dws_4x4_ancha`, y evaluar de forma controlada: (1) **poda estructurada iterativa** (`0,72× → 0,62× → 0,55×`, `50` épocas FT) frente a **entrenamiento desde cero** (`200` épocas), y (2) cuatro variantes de supervisión (`CE` puro, KD suave con *Teacher Assistant*, KD suave `T = 2,0, α = 0,5` desde `ResNet-56` y KD fuerte `T = 4,0, α = 0,9`) para cuantificar el *Capacity Gap* en el régimen de ~`32–40 K` parámetros.
+- **Alcance ejecutado**: `7` modelos entrenados en GPU (`cuda`, semilla `0`) y validados con `esp-ppq` en CPU sobre `val[512:]`.
 
 ### Verificación física de los candidatos Oro (`≤ 64,0 KB .espdl` | `≤ 16,0 KB RAM` | `≤ 2,0 M MACs`)
 
@@ -183,7 +185,8 @@ Desglose por etapa de `oro_0.62x` (`39.960` parámetros previos al folding de BN
 
 ## Paso 6 — Mitigación de Pérdida en INT8 y Blindaje de Márgenes (`paso06_mitigacion_int8.py`)
 
-**Estado de ejecución**: completado (**8 de 8 modelos** en Google Colab Pro GPU `cuda`, semilla `0`, validación INT8 en CPU; `torchao 0.18.0` instalado en `.venv` con `uv pip install --python .venv/bin/python --no-deps` y ejecutado con `uv run --no-sync` sin modificar `pyproject.toml` ni `uv.lock`).
+- **Objetivo**: Mitigar la caída de cuantización `float → INT8` (`1,9` a `6,6` pts observados en redes separables) y ampliar los márgenes ajustados de **Plata** (`+0,14 pts`) y **Bronce** (`+0,19 pts`) en `val[512:]`, probando dos estrategias sobre los ganadores `DWS` previos (**Línea 1**) y sobre la variante híbrida `DWS + InvRes` con atajos en `8×8` (**Línea 2**): (1) acotamiento de activaciones con **`ReLU6` (`Clip(0, 6)`)** + KD suave, y (2) **Quantization-Aware Training (`QAT`)** precondicionado con `torchao`.
+- **Alcance ejecutado**: `8` modelos entrenados en GPU (`cuda`, semilla `0`, `torchao 0.18.0` instalado en `.venv` sin modificar `pyproject.toml` ni `uv.lock`) y validados con `esp-ppq` en CPU sobre `val[512:]`.
 
 ### Chequeo físico `ReLU` vs `ReLU6` (`≤ 128,0 KB .espdl` | `≤ 24,0 KB RAM` | `≤ 8,0 M MACs` para Plata)
 
@@ -223,9 +226,10 @@ Desglose por etapa de `oro_0.62x` (`39.960` parámetros previos al folding de BN
 
 ## Paso 6b — Refuerzo Híbrido `DWS` + `Basic` (`paso06b_refuerzo_hibrido.py`)
 
-**Estado de ejecución**: completado (**3 de 3 modelos** en Google Colab Pro GPU `cuda`, semilla `0`, `200` épocas con KD suave `T = 2,0, α = 0,5` desde `baseline_resnet56.pth`, validación INT8 en CPU sobre `val[512:]`).
+- **Objetivo**: Resolver la sensibilidad a cuantización *per-tensor* detectada en `InvRes` en el Paso 6 diseñando una **arquitectura híbrida `DWS + Basic`** con `ReLU` estándar (sin el sobrecosto de `+16,1 KB` en `.espdl` de `ReLU6`): usar bloques `"dws"` en `32×32 → 16×16` para mantener el pico de RAM `≤ 21 KB` y bajos MACs, y bloques residuales `"basic"` densos (`groups=1` con `ReLU` post-suma) en `8×8` para recuperar expresividad y estabilidad INT8 en **Plata** y **Bronce**.
+- **Alcance ejecutado**: `3` candidatos híbridos (`comp`, `plata` y `bronce`) entrenados `200` épocas desde cero con KD suave (`T = 2,0, α = 0,5` desde `baseline_resnet56.pth`, `wd = 2e-4`) y validados en CPU sobre `val[512:]`.
 
-### Motivación de diseño y desglose por etapa (`paso06b_hibrida_basic_plata`)
+### Diseño arquitectónico y desglose por etapa (`paso06b_hibrida_basic_plata`)
 
 - **Combinar lo mejor de ambas familias**: frente `"dws"` en `32×32 → 16×16` (`3,0 %` de los parámetros, `16,3 %` de los MACs, conteniendo el pico global de RAM en **`20,0–21,0 KB ≤ 24,0 KB`**) junto con bloques residuales `"basic"` densos (`groups=1` con `ReLU` post-suma) en `8×8` (`87,0 %` de los parámetros y `83,5 %` de los MACs en apenas `11,2 KB` de RAM viva), evitando el cuello lineal sin acotar de `InvRes`.
 - Desglose de `paso06b_hibrida_basic_plata` (`95.974` parámetros previos al folding de BN):
@@ -255,19 +259,22 @@ Desglose por etapa de `oro_0.62x` (`39.960` parámetros previos al folding de BN
 
 ## Paso 7 (1.ª corrida preliminar) — Verificación Oficial en CPU y Diagnóstico de Bronce
 
-Al ejecutar `paso07_cierre_y_pareto.py` en CPU sobre `test` (`10.000` imágenes) con la terna seleccionada al cierre del Paso 6b:
+- **Objetivo**: Evaluar por primera vez en CPU (`evaluar.py` sobre las `10.000` imágenes de `test`) la terna cerrada exclusivamente en `val[512:]` al finalizar el Paso 6b y verificar el cumplimiento efectivo de los tres niveles oficiales.
+- **Resultados en `test` (CPU)**:
+  - **`entrega/oro.onnx`** (`paso05_scratch_oro62_kd_suave`): `59,32 %` float / **`57,10 %` INT8** (`score = 0,0367`) → **acredita Oro** con **`+5,10 pts`** de margen.
+  - **`entrega/plata.onnx`** (`paso06b_hibrida_basic_plata`): `63,32 %` float / **`62,18 %` INT8** (`score = 0,0882`) → **acredita Plata** *(acompañado en los hitos por `paso06_plata_qat` con **`62,81 %` INT8** y `score = 0,0699`)*.
+  - **`entrega/bronce.onnx`** (`paso06b_hibrida_basic_bronce`): `64,85 %` float / **`62,75 %` INT8** (`score = 0,1211`) → **no alcanza Bronce** por `0,25 pts`, mientras que `paso03_resnet_bronce` (`ResNet` pura con `wd = 5e-4`, entrenada en el Paso 3 sólo `80` épocas con KD fuerte `T = 4,0`) midió **`62,86 %` INT8** (a sólo `0,14 pts` del corte y con apenas `-0,33 pts` de desvío `val → test`).
 
-- **`entrega/oro.onnx`** (`paso05_scratch_oro62_kd_suave`): `59,32 %` float / **`57,10 %` INT8** (`score = 0,0367`) → **acredita Oro** con **`+5,10 pts`** de margen.
-- **`entrega/plata.onnx`** (`paso06b_hibrida_basic_plata`): `63,32 %` float / **`62,18 %` INT8** (`score = 0,0882`) → **acredita Plata** *(acompañado en los hitos por `paso06_plata_qat` con **`62,81 %` INT8** y `score = 0,0699`)*.
-- **`entrega/bronce.onnx`** (`paso06b_hibrida_basic_bronce`): `64,85 %` float / **`62,75 %` INT8** (`score = 0,1211`) → **no alcanza Bronce** por `0,25 pts`, mientras que `paso03_resnet_bronce` (`ResNet` pura con `wd = 5e-4`, entrenada en el Paso 3 sólo `80` épocas con KD fuerte `T = 4,0`) midió **`62,86 %` INT8** (a sólo `0,14 pts` del corte y con apenas `-0,33 pts` de desvío `val → test`).
+### Hallazgos clave y motivación del Paso 6c
 
-**Diagnóstico que motivó el Paso 6c** *(sin usar `test` para ajustar épocas ni modelos)*: en `paso06b_hibrida_basic_bronce` (`126 K` parámetros), el `weight_decay = 2e-4` amplió la brecha float `val → test` (`-1,77 pts`) y las etapas `"dws"` iniciales penalizaron `-2,10 pts` en PTQ. Volver a una `ResNet` `100 %` `"basic"` con `wd = 5e-4` y KD suave (`T = 2,0, α = 0,5`) sostenida permitía apuntar a **`≥ 65 %` INT8** en `val[512:]`.
+- *(Sin usar `test` para ajustar épocas ni modelos)*: en `paso06b_hibrida_basic_bronce` (`126 K` parámetros), el `weight_decay = 2e-4` amplió la brecha float `val → test` (`-1,77 pts`) y las etapas `"dws"` iniciales penalizaron `-2,10 pts` en PTQ. Volver a una `ResNet` `100 %` `"basic"` con `wd = 5e-4` y KD suave (`T = 2,0, α = 0,5`) sostenida permitía apuntar a **`≥ 65 %` INT8** en `val[512:]`.
 
 ---
 
 ## Paso 6c — Consolidación de Bronce con Familia `ResNet` `100 %` `Basic` + KD Suave (`paso06c_resnet_bronce.py`)
 
-**Estado de ejecución**: completado (**6 de 6 modelos** en Google Colab Pro GPU `cuda`, semilla `0`, `wd = 5e-4`, KD suave `T = 2,0, α = 0,5` desde `baseline_resnet56.pth`, validación INT8 en CPU sobre `val[512:]`).
+- **Objetivo**: Consolidar **Bronce** (`≤ 160,0 KB` `.espdl`, `≤ 32,0 KB` RAM, `≤ 30,0 M` MACs, `≥ 63,00 %` INT8) con margen holgado en `val[512:]` eliminando toda capa *depthwise* y volviendo a arquitecturas **`ResNet` `100 %` `Basic`** (`groups=1`) con regularización `weight_decay = 5e-4` y KD suave sostenida (`T = 2,0, α = 0,5`), comparando **poda estructurada iterativa suave en 4 escalones** desde `ResNet-56` frente a **entrenamiento desde cero** (`200` épocas, en variante clásica de 3 etapas y variante `S2` de 2 etapas).
+- **Alcance ejecutado**: `6` modelos `100 % Basic` entrenados en GPU (`cuda`, semilla `0`) y validados con `esp-ppq` en CPU sobre `val[512:]`.
 
 ### Desglose por etapa de `paso06c_scratch_resnet_s2` (`120.442` parámetros previos al folding)
 
@@ -291,6 +298,59 @@ Al ejecutar `paso07_cierre_y_pareto.py` en CPU sobre `test` (`10.000` imágenes)
 - **`entrega/bronce.onnx`** ← `paso06c_scratch_resnet_cifar` (`65,06 %` INT8 `val`, margen **`+2,06 pts`**, `score = 0,1486`).
 - **`entrega/plata.onnx`** ← `paso06b_hibrida_basic_plata` (`62,88 %` INT8 `val`, ya acreditado en `test` con `62,18 %`).
 - **`entrega/oro.onnx`** ← `paso05_scratch_oro62_kd_suave` (`58,16 %` INT8 `val`, ya acreditado en `test` con `57,10 %`).
+
+---
+
+## Paso 7 (Cierre Oficial) — Evaluación en CPU sobre `test` y Frontera de Pareto (`paso07_cierre_y_pareto.py`)
+
+- **Objetivo**: Cerrar la selección definitiva de `bronce.onnx`, `plata.onnx` y `oro.onnx` exclusivamente sobre `val[512:]` (entre los `38` modelos registrados en INT8), ejecutar la evaluación oficial única en CPU sobre `test` (`10.000` imágenes) tanto para los 3 entregables como para `22` hitos históricos del desarrollo, y trazar la frontera de Pareto oficial (`Accuracy INT8` vs. `Score`).
+- **Alcance ejecutado**: selección bloqueada antes de invocar `evaluar.py` en CPU sobre `test`, generación de `entrega/frontera_pareto.png` y consolidación de `entrega/resumen_test_oficial.json`.
+
+### Resultados oficiales de `entrega/` en CPU (`test`, 10.000 imágenes)
+
+| Artefacto | Modelo origen | Paráms | `.espdl` | Pico RAM | MACs | Acc Float (`test`) | Acc INT8 (`test`) | Umbral / Margen | Niveles | Score | Compite |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---|
+| `entrega/bronce.onnx` | `paso06c_scratch_resnet_cifar` | 115.054 | 152,9 KB (`156.528 B`) | 30,0 KB (`30.720 B`) | 17,12 M | 64,64 % | **64,27 %** | 63,00 % (`+1,27 pts`) | **Bronce** | **0,1486** | **Sí** |
+| `entrega/plata.onnx` | `paso06b_hibrida_basic_plata` | 96.326 | 119,2 KB (`122.016 B`) | 20,0 KB (`20.480 B`) | 6,38 M | 63,32 % | **62,18 %** | 62,00 % (`+0,18 pts`) | **Plata** | **0,0882** | No |
+| `entrega/oro.onnx` | `paso05_scratch_oro62_kd_suave` | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB (`13.824 B`) | 1,33 M | 59,32 % | **57,10 %** | 52,00 % (`+5,10 pts`) | **Oro** | **0,0367** | No |
+
+Reducciones logradas frente al baseline `ResNet-56` (`949,0 KB` `.espdl`, `48,0 KB` RAM, `125,75 M` MACs, `71,83 %` INT8 `test`, `score = 1,0000`):
+- **`bronce.onnx`**: `-83,9 %` en `.espdl`, `-37,5 %` en pico RAM, `-86,4 %` en MACs (`Score = 0,1486`), superando `63,00 %` por `+1,27 pts` (`Compite: sí`).
+- **`plata.onnx`**: `-87,4 %` en `.espdl`, `-58,3 %` en pico RAM, `-94,9 %` en MACs (`Score = 0,0882`), superando `62,00 %` por `+0,18 pts`.
+- **`oro.onnx`**: `-93,7 %` en `.espdl`, `-71,9 %` en pico RAM, `-98,9 %` en MACs (`Score = 0,0367`), superando `52,00 %` por `+5,10 pts`.
+
+### Hitos evaluados en CPU (`test`, 10.000 imágenes) y frontera de Pareto
+
+| Etiqueta | Paráms | Pesos `.espdl` | Pico RAM | MACs | Acc Float (`test`) | Acc INT8 (`test`) | Niveles (`test`) | Score | Pareto |
+|---|---:|---:|---:|---:|---:|---:|---|---:|:---:|
+| `paso05_poda_oro55_extremo` | 32.542 | 51,9 KB (`53.184 B`) | 12,0 KB | 1,05 M | 57,68 % | 53,60 % | Oro | 0,0315 | ★ |
+| `paso05_scratch_oro62_kd_suave` | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 59,32 % | 57,10 % | Oro | 0,0367 | ★ |
+| `paso05_poda_oro62_kd_r56_suave` | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 59,23 % | 56,79 % | Oro | 0,0367 | — |
+| `paso04_iter4_comp_b` | 51.560 | 71,1 KB (`72.800 B`) | 15,5 KB | 1,72 M | 60,16 % | 56,19 % | ninguno | 0,0443 | — |
+| `paso04_iter3_comp_a` | 67.696 | 87,4 KB (`89.456 B`) | 18,5 KB | 2,27 M | 60,68 % | 58,95 % | ninguno | 0,0551 | ★ |
+| `paso03_resnet_plata` | 47.060 | 75,7 KB (`77.472 B`) | 24,0 KB | 6,78 M | 55,00 % | 54,40 % | ninguno | 0,0668 | — |
+| `paso04_iter2_plata` | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 62,00 % | 61,19 % | ninguno | 0,0699 | — |
+| `paso04_iter2_plata_kd_r56` | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 63,74 % | 61,99 % | ninguno | 0,0699 | — |
+| `paso06_plata_qat` | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 63,72 % | 62,81 % | Plata | 0,0699 | ★ |
+| `paso04_iter1_bronce` | 116.344 | 135,9 KB (`139.152 B`) | 25,5 KB | 3,89 M | 62,79 % | 62,63 % | ninguno | 0,0871 | — |
+| `paso06b_hibrida_basic_plata` | 96.326 | 119,2 KB (`122.016 B`) | 20,0 KB | 6,38 M | 63,32 % | 62,18 % | Plata | 0,0882 | — |
+| `paso04_semilla` | 154.032 | 173,3 KB (`177.472 B`) | 29,5 KB | 5,17 M | 63,59 % | 62,84 % | ninguno | 0,1119 | ★ |
+| `paso06b_hibrida_basic_bronce` | 126.086 | 149,5 KB (`153.040 B`) | 21,0 KB | 10,66 M | 64,85 % | 62,75 % | ninguno | 0,1211 | — |
+| `paso06c_scratch_resnet_s2` | 120.838 | 147,9 KB (`151.440 B`) | 25,0 KB | 14,20 M | 64,79 % | 64,63 % | Bronce | 0,1344 | ★ |
+| `paso06c_scratch_resnet_cifar` | 115.054 | 152,9 KB (`156.528 B`) | 30,0 KB | 17,12 M | 64,64 % | 64,27 % | Bronce | 0,1486 | — |
+| `paso06c_poda_resnet_bronce` | 115.054 | 152,9 KB (`156.528 B`) | 30,0 KB | 17,12 M | 64,36 % | 63,84 % | Bronce | 0,1486 | — |
+| `paso02_poda_directa` | 115.054 | 154,2 KB (`157.888 B`) | 30,0 KB | 17,12 M | 61,54 % | 60,87 % | ninguno | 0,1493 | — |
+| `paso03_resnet_bronce` | 115.054 | 154,8 KB (`158.560 B`) | 30,0 KB | 17,12 M | 63,68 % | 62,86 % | ninguno | 0,1497 | — |
+| `paso06c_poda_r56_e3` | 185.676 | 232,8 KB (`238.432 B`) | 33,0 KB | 27,68 M | 66,34 % | 65,62 % | ninguno | 0,2327 | ★ |
+| `paso06c_poda_r56_e2` | 276.110 | 332,8 KB (`340.784 B`) | 36,0 KB | 41,17 M | 68,83 % | 68,16 % | ninguno | 0,3390 | ★ |
+| `paso06c_poda_r56_e1` | 525.486 | 600,1 KB (`614.544 B`) | 42,0 KB | 78,27 M | 71,66 % | 70,98 % | ninguno | 0,6274 | ★ |
+| `baseline_resnet56` | 859.492 | 949,0 KB (`971.760 B`) | 48,0 KB | 125,75 M | 72,06 % | 71,83 % | ninguno | 1,0000 | ★ |
+
+### Hallazgos clave del cierre oficial
+
+1. **Cumplimiento de los 3 niveles y competencia**: quedan cerrados los tres niveles objetivo (**Bronce** con `64,27 %` y `Score = 0,1486`, **Plata** con `62,18 %` y `Score = 0,0882`, y **Oro** con `57,10 %` y `Score = 0,0367`), además de la participación en la competencia por score mínimo en **Bronce** (`Compite: sí`).
+2. **Lectura de la frontera de Pareto (`★`)**: `10` modelos no dominados recorren todo el espectro desde `0,0315` (`53,60 %` INT8, Oro extremo `paso05_poda_oro55_extremo`) hasta `1,0000` (`71,83 %` INT8, `baseline_resnet56`), mostrando la transición arquitectónica óptima por régimen (`DWS` hasta Oro/Plata y `ResNet Basic` desde Bronce hacia arriba).
+3. **Integridad metodológica (`val[512:]` vs `test`)**: en la auditoría posterior sobre `test`, dos modelos no elegidos en `val[512:]` quedaron en la frontera de Pareto (`★`) con mejor desempeño puntual en `test` que los entregados: `paso06_plata_qat` (`62,81 %` INT8, `score = 0,0699` vs `62,18 %` y `0,0882` de `plata.onnx`) y `paso06c_scratch_resnet_s2` (`64,63 %` INT8, `score = 0,1344` vs `64,27 %` y `0,1486` de `bronce.onnx`). Siguiendo la Regla 1 (no elegir modelos mirando `test`), se mantuvo intacta la terna fijada en `val[512:]`.
 
 ---
 

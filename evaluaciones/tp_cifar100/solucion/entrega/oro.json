@@ -13,5 +13,7 @@
   "nivel": "Oro",
   "compite": false,
   "score": 0.03672917770069629,
-  "tiempo_eval_seg": 12.7
+  "tiempo_eval_seg": 13.1,
+  "etiqueta_origen": "paso05_scratch_oro62_kd_suave",
+  "nivel_objetivo": "Oro"
 }
