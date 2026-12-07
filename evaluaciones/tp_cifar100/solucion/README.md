@@ -90,6 +90,7 @@ evaluaciones/tp_cifar100/solucion/
 ├── BITACORA.md                     # Bitácora experimental detallada (Pasos 1 a 7)
 ├── README.md                       # Este documento
 ├── colab_runner.ipynb              # Notebook maestro para ejecutar pasos en Colab GPU/CPU
+├── reproducir_entrega.py           # Reentrenamiento directo desde cero de bronce, plata y oro
 ├── paso01_diagnostico.py           # Diagnóstico de baseline ResNet-56 y sensibilidad INT8
 ├── paso02_pruning.py               # Poda estructurada inicial + fine-tuning
 ├── paso03_poda_iterativa_kd.py     # Poda iterativa + KD
@@ -118,11 +119,17 @@ uv run python evaluar.py solucion/entrega/plata.onnx  --rapido
 uv run python evaluar.py solucion/entrega/oro.onnx    --rapido
 
 # 2. Evaluación oficial completa en CPU sobre test (10.000 imágenes + calibración INT8)
-uv run python evaluar.py solucion/entrega/bronce.onnx --salida solucion/entrega/bronce.json
-uv run python evaluar.py solucion/entrega/plata.onnx  --salida solucion/entrega/plata.json
-uv run python evaluar.py solucion/entrega/oro.onnx    --salida solucion/entrega/oro.json
+uv run python evaluar.py solucion/entrega/bronce.onnx --json solucion/entrega/bronce.json
+uv run python evaluar.py solucion/entrega/plata.onnx  --json solucion/entrega/plata.json
+uv run python evaluar.py solucion/entrega/oro.onnx    --json solucion/entrega/oro.json
 
-# 3. Reentrenamiento completo y reproducción desde cero (requiere GPU para entrenar)
+# 3. Reproducción directa de los modelos entregados (desde cero, sin pasos previos ni extras)
+#    Guarda en solucion/salidas/reproduccion/ para no sobrescribir entrega/
+uv run python solucion/reproducir_entrega.py --solo-estatico   # verificación física sin GPU (~8 s)
+uv run python solucion/reproducir_entrega.py --modelos bronce  # solo competencia (~10 min GPU T4)
+uv run python solucion/reproducir_entrega.py                   # los 3 entregables (~25-30 min GPU T4)
+
+# 4. Reproducción histórica completa de los 38 experimentos y la frontera de Pareto (requiere GPU)
 PYTHONHASHSEED=0 uv run python solucion/paso01_diagnostico.py
 PYTHONHASHSEED=0 uv run python solucion/paso02_pruning.py
 PYTHONHASHSEED=0 uv run python solucion/paso03_poda_iterativa_kd.py
@@ -136,6 +143,6 @@ uv pip install --no-deps "matplotlib>=3.7.0"
 PYTHONHASHSEED=0 uv run --no-sync python solucion/paso07_cierre_y_pareto.py
 ```
 
-- **Trazabilidad por entregable**: `oro.onnx` (`paso05_scratch_oro62_kd_suave`) requiere únicamente `paso04_arquitectura_plata.py` + `paso05_arquitectura_oro.py` (o bien `paso05_arquitectura_oro.py` directo para el camino *scratch*); `plata.onnx` (`paso06b_hibrida_basic_plata`) se obtiene con `paso06b_refuerzo_hibrido.py`; y `bronce.onnx` (`paso06c_scratch_resnet_cifar`) se obtiene con `paso06c_resnet_bronce.py`.
+- **Trazabilidad por entregable**: los tres modelos finales fueron entrenados desde cero con KD suave (`T = 2,0, α = 0,5`, profesor `baseline_resnet56.pth`), sin depender de checkpoints previos ni de `torchao`/`matplotlib`: `bronce.onnx` (`paso06c_scratch_resnet_cifar`), `plata.onnx` (`paso06b_hibrida_basic_plata`) y `oro.onnx` (`paso05_scratch_oro62_kd_suave`). Por eso `reproducir_entrega.py` reproduce exactamente la entrega con un único comando.
 - **Reempaquetado y Pareto sobre checkpoints existentes**: si ya están los artefactos en `solucion/salidas/`, puede regenerarse directamente la selección en `val[512:]`, las evaluaciones en CPU y `entrega/frontera_pareto.png` con `PYTHONHASHSEED=0 uv run --no-sync python solucion/paso07_cierre_y_pareto.py --reusar-parcial`.
-- **Dependencias opcionales sin alterar `uv.lock`**: `torchao>=0.17.0` (QAT del Paso 6) y `matplotlib>=3.7.0` (gráfico de Pareto del Paso 7) se instalan con `uv pip install --no-deps` y se ejecutan con `uv run --no-sync` para mantener intacto el lockfile del repositorio.
+- **Dependencias opcionales sin alterar `uv.lock`**: `torchao>=0.17.0` (QAT del Paso 6) y `matplotlib>=3.7.0` (gráfico de Pareto del Paso 7) se requieren únicamente para la secuencia histórica completa (bloque `# 4`), instalándose con `uv pip install --no-deps` y ejecutándose con `uv run --no-sync` para mantener intacto el lockfile del repositorio.
