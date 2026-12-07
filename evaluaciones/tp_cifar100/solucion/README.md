@@ -6,16 +6,16 @@ El trabajo abarca los **tres niveles objetivos** (**Bronce**, **Plata** y **Oro*
 
 ---
 
-## 1. Resumen Ejecutivo y Resultados Oficiales (`test`, 10.000 imágenes en CPU)
+## 1. Resumen y Resultados Oficiales (`test`, 10.000 imágenes en CPU)
 
 Todas las métricas oficiales fueron obtenidas con [`evaluar.py`](../evaluar.py) en CPU sobre el conjunto `test` (10.000 imágenes), calibrando la cuantización INT8 con `N_CALIB = 512` imágenes de validación (`val[:512]`) bajo partición determinista (`SEMILLA_SPLIT = 2026`: 45.000 `train` / 5.000 `val` / 10.000 `test`).
 
 | Artefacto | Modelo origen | Capas | Paráms | `.espdl` (Tope) | Pico RAM (Tope) | MACs (Tope) | Float `test` | INT8 `test` (Mín.) | Niveles | Score | Compite |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---|
 | `baseline` | `ResNet-56` | 58 | 859.492 | `949,0 KB` (`971.760 B`) | `48,0 KB` | `125,75 M` | 72,06 % | 71,83 % | ninguno | 1,0000 | — |
-| [`entrega/bronce.onnx`](entrega/bronce.onnx) | `paso06c_scratch_resnet_cifar` | 22 | 115.054 | `152,9 KB` (`<= 160 KB`) | `30,0 KB` (`<= 32 KB`) | `17,12 M` (`<= 30 M`) | 64,64 % | **64,27 %** (`>= 63,00 %`, **`+1,27 pts`**) | **Bronce** | **0,1486** | **Sí** |
-| [`entrega/plata.onnx`](entrega/plata.onnx) | `paso06b_hibrida_basic_plata` | 15 | 96.326 | `119,2 KB` (`<= 128 KB`) | `20,0 KB` (`<= 24 KB`) | `6,38 M` (`<= 8 M`) | 63,32 % | **62,18 %** (`>= 62,00 %`, **`+0,18 pts`**) | **Plata** | **0,0882** | No |
-| [`entrega/oro.onnx`](entrega/oro.onnx) | `paso05_scratch_oro62_kd_suave` | 15 | 40.218 | `59,7 KB` (`<= 64 KB`) | `13,5 KB` (`<= 16 KB`) | `1,33 M` (`<= 2 M`) | 59,32 % | **57,10 %** (`>= 52,00 %`, **`+5,10 pts`**) | **Oro** | **0,0367** | No |
+| [`entrega/bronce.onnx`](entrega/bronce.onnx) | `paso06c_scratch_resnet_cifar` | 22 | 115.054 | `152,9 KB` (`<= 160 KB`) | `30,0 KB` (`<= 32 KB`) | `17,12 M` (`<= 30 M`) | 64,64 % | **64,27 %** | **Bronce** | **0,1486** | **Sí** |
+| [`entrega/plata.onnx`](entrega/plata.onnx) | `paso06b_hibrida_basic_plata` | 15 | 96.326 | `119,2 KB` (`<= 128 KB`) | `20,0 KB` (`<= 24 KB`) | `6,38 M` (`<= 8 M`) | 63,32 % | **62,18 %** | **Plata** | **0,0882** | No |
+| [`entrega/oro.onnx`](entrega/oro.onnx) | `paso05_scratch_oro62_kd_suave` | 15 | 40.218 | `59,7 KB` (`<= 64 KB`) | `13,5 KB` (`<= 16 KB`) | `1,33 M` (`<= 2 M`) | 59,32 % | **57,10 %** | **Oro** | **0,0367** | No |
 
 ### Reducciones frente a `ResNet-56` y cuellos de RAM
 
