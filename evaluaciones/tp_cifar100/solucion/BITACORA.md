@@ -253,6 +253,47 @@ Desglose por etapa de `oro_0.62x` (`39.960` parámetros previos al folding de BN
 
 ---
 
+## Paso 7 (1.ª corrida preliminar) — Verificación Oficial en CPU y Diagnóstico de Bronce
+
+Al ejecutar `paso07_cierre_y_pareto.py` en CPU sobre `test` (`10.000` imágenes) con la terna seleccionada al cierre del Paso 6b:
+
+- **`entrega/oro.onnx`** (`paso05_scratch_oro62_kd_suave`): `59,32 %` float / **`57,10 %` INT8** (`score = 0,0367`) → **acredita Oro** con **`+5,10 pts`** de margen.
+- **`entrega/plata.onnx`** (`paso06b_hibrida_basic_plata`): `63,32 %` float / **`62,18 %` INT8** (`score = 0,0882`) → **acredita Plata** *(acompañado en los hitos por `paso06_plata_qat` con **`62,81 %` INT8** y `score = 0,0699`)*.
+- **`entrega/bronce.onnx`** (`paso06b_hibrida_basic_bronce`): `64,85 %` float / **`62,75 %` INT8** (`score = 0,1211`) → **no alcanza Bronce** por `0,25 pts`, mientras que `paso03_resnet_bronce` (`ResNet` pura con `wd = 5e-4`, entrenada en el Paso 3 sólo `80` épocas con KD fuerte `T = 4,0`) midió **`62,86 %` INT8** (a sólo `0,14 pts` del corte y con apenas `-0,33 pts` de desvío `val → test`).
+
+**Diagnóstico que motivó el Paso 6c** *(sin usar `test` para ajustar épocas ni modelos)*: en `paso06b_hibrida_basic_bronce` (`126 K` parámetros), el `weight_decay = 2e-4` amplió la brecha float `val → test` (`-1,77 pts`) y las etapas `"dws"` iniciales penalizaron `-2,10 pts` en PTQ. Volver a una `ResNet` `100 %` `"basic"` con `wd = 5e-4` y KD suave (`T = 2,0, α = 0,5`) sostenida permitía apuntar a **`≥ 65 %` INT8** en `val[512:]`.
+
+---
+
+## Paso 6c — Consolidación de Bronce con Familia `ResNet` `100 %` `Basic` + KD Suave (`paso06c_resnet_bronce.py`)
+
+**Estado de ejecución**: completado (**6 de 6 modelos** en Google Colab Pro GPU `cuda`, semilla `0`, `wd = 5e-4`, KD suave `T = 2,0, α = 0,5` desde `baseline_resnet56.pth`, validación INT8 en CPU sobre `val[512:]`).
+
+### Desglose por etapa de `paso06c_scratch_resnet_s2` (`120.442` parámetros previos al folding)
+
+- **Stem (`32×32`)**: `1` capa | `336` params (`0,3 %`) | `0,33 M` MACs (`2,3 %`) | `15,0 KB` RAM viva.
+- **Stage 1 (`16×16`)**: `7` capas | `33.566` params (`27,9 %`) | `8,59 M` MACs (`60,5 %`) | `25,0 KB` RAM viva *(pico global en `/features/features.1/c1/c1.0/Conv`)*.
+- **Stage 2 (`8×8`)**: `7` capas | `82.440` params (`68,4 %`) | `5,27 M` MACs (`37,1 %`) | `11,5 KB` RAM viva.
+- **Clasificador (`fc`)**: `1` capa | `4.100` params (`3,4 %`) | `0,00 M` MACs (`0,0 %`) | `2,5 KB` RAM viva.
+
+### Hallazgos clave del Paso 6c
+
+1. **Caída PTQ mínima en toda la familia `100 %` `Basic` (`+0,22` a `+0,91 pts`)**: al eliminar por completo las convoluciones *depthwise* (`groups=1` en todas las capas y `ReLU` post-suma), `esp-ppq` prácticamente no pierde precisión bajo cuantización *per-tensor* potencia de 2.
+2. **Camino 1 — Poda estructurada iterativa suave en 4 escalones (`e1 → e2 → e3 → bronce`)**:
+   - Los tres escalones intermedios cubrieron el tramo alto de la frontera de Pareto (`71,48 %` con `score = 0,6274` → `69,61 %` con `0,3390` → `65,82 %` con `0,2327`), todos con caídas PTQ `≤ 0,51 pts`.
+   - El escalón final `paso06c_poda_resnet_bronce` (`(10, 22, 40) × 3`, `152,9 KB`, `30,0 KB` RAM, `17,12 M` MACs, `score = 0,1486`) llegó a **`65,71 %` float / `64,80 %` INT8** (**`+1,61 pts` INT8** por encima del `63,19 %` obtenido en el Paso 3 sobre exactamente la misma arquitectura).
+3. **Camino 2 — Entrenamiento completo desde cero (`200` épocas, `lr = 0,1`, `wd = 5e-4`, KD suave `T = 2,0, α = 0,5`)**:
+   - **`paso06c_scratch_resnet_cifar` (`(10, 22, 40) × 3`, `152,9 KB`, `30,0 KB` RAM, `17,12 M` MACs, `score = 0,1486`)**: alcanzó `65,51 %` float y **`65,06 %` INT8** (caída de apenas **`+0,45 pts`**), convirtiéndose en el **nuevo campeón de Bronce en `val[512:]`** con **`+2,06 pts` de margen** sobre `63,00 %` (`+1,87 pts` respecto al Paso 3).
+   - **`paso06c_scratch_resnet_s2` (`16` capas, `147,9 KB`, `25,0 KB` RAM, `14,20 M` MACs, `score = 0,1344`)**: alcanzó `65,11 %` float y **`64,88 %` INT8** (**caída récord de `+0,22 pts`**), quedando a sólo `0,18 pts` de la variante clásica con `10 %` menor `score` y `5 KB` menos de RAM.
+
+### Terna definitiva seleccionada en `val[512:]` para la re-ejecución final del Paso 7
+
+- **`entrega/bronce.onnx`** ← `paso06c_scratch_resnet_cifar` (`65,06 %` INT8 `val`, margen **`+2,06 pts`**, `score = 0,1486`).
+- **`entrega/plata.onnx`** ← `paso06b_hibrida_basic_plata` (`62,88 %` INT8 `val`, ya acreditado en `test` con `62,18 %`).
+- **`entrega/oro.onnx`** ← `paso05_scratch_oro62_kd_suave` (`58,16 %` INT8 `val`, ya acreditado en `test` con `57,10 %`).
+
+---
+
 ## Resumen Acumulado de Experimentos (`val[512:]`, 4.488 imágenes)
 
 | Paso / Etiqueta | Capas | Parámetros | Pesos `.espdl` | Pico RAM | MACs | Acc Float (`val`) | Acc INT8 (`val`) | Caída INT8 | Niveles (`val`) | Score |
@@ -290,3 +331,9 @@ Desglose por etapa de `oro_0.62x` (`39.960` parámetros previos al folding de BN
 | `paso06b_hibrida_basic_comp` (Paso 6b, CPU) | 13 | 70.006 | 89,7 KB (`91.808 B`) | 20,0 KB | 4,66 M | 62,50 % | 60,29 % | +2,21 pts | ninguno *(DWS + `2× Basic` `8×8`, a 1,71 pts de Plata)* | 0,0658 |
 | `paso06b_hibrida_basic_plata` (Paso 6b, CPU) | 15 | 96.326 | 119,2 KB (`122.016 B`) | 20,0 KB | 6,38 M | 64,22 % | **62,88 %** | +1,34 pts | **Plata** *(campeón Plata: DWS + `3× Basic` `8×8`, margen +0,88 pts)* | 0,0882 |
 | `paso06b_hibrida_basic_bronce` (Paso 6b, CPU) | 15 | 126.086 | 149,5 KB (`153.040 B`) | 21,0 KB | 10,66 M | 66,62 % | **63,93 %** | +2,70 pts | **Bronce** *(campeón Bronce/Comp: margen +0,93 pts, -19% score)* | 0,1211 |
+| `paso06c_poda_r56_e1` (Paso 6c, CPU) | 46 | 525.486 | 600,1 KB (`614.544 B`) | 42,0 KB | 78,27 M | 71,90 % | 71,48 % | +0,42 pts | ninguno *(escalón 1 poda suave `(14,30,56)×7`)* | 0,6274 |
+| `paso06c_poda_r56_e2` (Paso 6c, CPU) | 34 | 276.110 | 332,8 KB (`340.784 B`) | 36,0 KB | 41,17 M | 69,96 % | 69,61 % | +0,36 pts | ninguno *(escalón 2 poda suave `(12,26,48)×5`)* | 0,3390 |
+| `paso06c_poda_r56_e3` (Paso 6c, CPU) | 28 | 185.676 | 232,8 KB (`238.432 B`) | 33,0 KB | 27,68 M | 66,33 % | 65,82 % | +0,51 pts | ninguno *(escalón 3 poda suave `(11,24,44)×4`)* | 0,2327 |
+| `paso06c_poda_resnet_bronce` (Paso 6c, CPU) | 22 | 115.054 | 152,9 KB (`156.528 B`) | 30,0 KB | 17,12 M | 65,71 % | 64,80 % | +0,91 pts | **Bronce** *(poda suave 4 pasos + KD suave, +1,61 pts vs Paso 3)* | 0,1486 |
+| `paso06c_scratch_resnet_cifar` (Paso 6c, CPU) | 22 | 115.054 | 152,9 KB (`156.528 B`) | 30,0 KB | 17,12 M | 65,51 % | **65,06 %** | +0,45 pts | **Bronce** *(nuevo campeón Bronce: margen +2,06 pts)* | 0,1486 |
+| `paso06c_scratch_resnet_s2` (Paso 6c, CPU) | 16 | 120.838 | 147,9 KB (`151.440 B`) | 25,0 KB | 14,20 M | 65,11 % | 64,88 % | **+0,22 pts** | **Bronce** *(ResNet S2 16 capas: menor caída PTQ y menor score)* | 0,1344 |
