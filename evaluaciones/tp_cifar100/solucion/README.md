@@ -27,36 +27,7 @@ Todas las métricas oficiales fueron obtenidas con [`evaluar.py`](../evaluar.py)
 
 ---
 
-## 2. Frontera de Pareto y Análisis de Compromisos (`test`, CPU)
-
-La selección de `bronce.onnx`, `plata.onnx` y `oro.onnx` quedó **bloqueada exclusivamente sobre `val[512:]`** (4.488 imágenes, 38 modelos registrados en INT8) antes de correr `evaluar.py` sobre `test`. Luego se evaluaron 22 hitos históricos en CPU sobre las 10.000 imágenes de `test`, identificando **10 modelos Pareto-óptimos (`★`)**.
-
-![Frontera de Pareto](entrega/frontera_pareto.png)
-
-| Hito Pareto-óptimo (`★`) | Paráms | Pesos `.espdl` | Pico RAM | MACs | Float `test` | INT8 `test` | Niveles (`test`) | Score |
-|---|---:|---:|---:|---:|---:|---:|---|---:|
-| `paso05_poda_oro55_extremo` | 32.542 | 51,9 KB (`53.184 B`) | 12,0 KB | 1,05 M | 57,68 % | 53,60 % | Oro | 0,0315 |
-| **`paso05_scratch_oro62_kd_suave`** (`oro.onnx`) | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 59,32 % | **57,10 %** | **Oro** | **0,0367** |
-| `paso04_iter3_comp_a` | 67.696 | 87,4 KB (`89.456 B`) | 18,5 KB | 2,27 M | 60,68 % | 58,95 % | ninguno | 0,0551 |
-| `paso06_plata_qat` | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 63,72 % | 62,81 % | Plata | 0,0699 |
-| `paso04_semilla` | 154.032 | 173,3 KB (`177.472 B`) | 29,5 KB | 5,17 M | 63,59 % | 62,84 % | ninguno | 0,1119 |
-| `paso06c_scratch_resnet_s2` | 120.838 | 147,9 KB (`151.440 B`) | 25,0 KB | 14,20 M | 64,79 % | 64,63 % | Bronce | 0,1344 |
-| `paso06c_poda_r56_e3` | 185.676 | 232,8 KB (`238.432 B`) | 33,0 KB | 27,68 M | 66,34 % | 65,62 % | ninguno | 0,2327 |
-| `paso06c_poda_r56_e2` | 276.110 | 332,8 KB (`340.784 B`) | 36,0 KB | 41,17 M | 68,83 % | 68,16 % | ninguno | 0,3390 |
-| `paso06c_poda_r56_e1` | 525.486 | 600,1 KB (`614.544 B`) | 42,0 KB | 78,27 M | 71,66 % | 70,98 % | ninguno | 0,6274 |
-| `baseline_resnet56` | 859.492 | 949,0 KB (`971.760 B`) | 48,0 KB | 125,75 M | 72,06 % | 71,83 % | ninguno | 1,0000 |
-
-### Nota sobre integridad metodológica (`val` vs `test`)
-
-En la auditoría posterior sobre `test`, dos modelos que no lideraron `val[512:]` superaron puntualmente en `test` y score a los artefactos seleccionados para Plata y Bronce:
-- `paso06_plata_qat` obtuvo `62,81 %` INT8 y `Score = 0,0699` en `test` (vs `62,18 %` y `0,0882` de `plata.onnx`), aunque en `val[512:]` había quedado en `62,63 %` frente al `62,88 %` de `paso06b_hibrida_basic_plata`.
-- `paso06c_scratch_resnet_s2` obtuvo `64,63 %` INT8 y `Score = 0,1344` en `test` (vs `64,27 %` y `0,1486` de `bronce.onnx`), aunque en `val[512:]` había quedado en `64,88 %` frente al `65,06 %` de `paso06c_scratch_resnet_cifar`.
-
-Cumpliendo estrictamente la regla de **no elegir ni ajustar modelos mirando `test`**, se mantuvo intacta la terna cerrada con `val[512:]`.
-
----
-
-## 3. Camino Seguido: Técnicas Probadas y Resultados
+## 2. Camino Seguido: Técnicas Probadas y Resultados
 
 El detalle completo de configuraciones, tablas en `val[512:]` y métricas por corrida está en [`BITACORA.md`](BITACORA.md). En orden cronológico, este fue el recorrido seguido:
 
@@ -104,6 +75,35 @@ El detalle completo de configuraciones, tablas en `val[512:]` y métricas por co
 10. **Paso 7 (ejecución final) — Cierre oficial en CPU y frontera de Pareto (`paso07_cierre_y_pareto.py`)**:
     - **Qué se hizo**: se volvió a correr `paso07_cierre_y_pareto.py`, que seleccionó automáticamente en `val[512:]` a `paso06c_scratch_resnet_cifar` como nuevo `bronce.onnx` (conservando `plata.onnx` y `oro.onnx`), evaluó en CPU sobre `test` los 3 entregables y los 22 hitos del trabajo, y generó `entrega/frontera_pareto.png`.
     - **Resultado**: `bronce.onnx` cumplió **Bronce y Competencia** con **`64,27 %` INT8 en `test`** (`+1,27 pts` de margen y `Score = 0,1486`), cerrando los tres niveles junto con `plata.onnx` (`62,18 %`, `Score = 0,0882`) y `oro.onnx` (`57,10 %`, `Score = 0,0367`).
+
+---
+
+## 3. Frontera de Pareto y Análisis de Compromisos (`test`, CPU)
+
+La selección de `bronce.onnx`, `plata.onnx` y `oro.onnx` quedó **bloqueada exclusivamente sobre `val[512:]`** (4.488 imágenes, 38 modelos registrados en INT8) antes de correr `evaluar.py` sobre `test`. Luego se evaluaron 22 hitos históricos en CPU sobre las 10.000 imágenes de `test`, identificando **10 modelos Pareto-óptimos (`★`)**.
+
+![Frontera de Pareto](entrega/frontera_pareto.png)
+
+| Hito Pareto-óptimo (`★`) | Paráms | Pesos `.espdl` | Pico RAM | MACs | Float `test` | INT8 `test` | Niveles (`test`) | Score |
+|---|---:|---:|---:|---:|---:|---:|---|---:|
+| `paso05_poda_oro55_extremo` | 32.542 | 51,9 KB (`53.184 B`) | 12,0 KB | 1,05 M | 57,68 % | 53,60 % | Oro | 0,0315 |
+| **`paso05_scratch_oro62_kd_suave`** (`oro.onnx`) | 40.218 | 59,7 KB (`61.136 B`) | 13,5 KB | 1,33 M | 59,32 % | **57,10 %** | **Oro** | **0,0367** |
+| `paso04_iter3_comp_a` | 67.696 | 87,4 KB (`89.456 B`) | 18,5 KB | 2,27 M | 60,68 % | 58,95 % | ninguno | 0,0551 |
+| `paso06_plata_qat` | 90.404 | 109,8 KB (`112.384 B`) | 22,0 KB | 3,02 M | 63,72 % | 62,81 % | Plata | 0,0699 |
+| `paso04_semilla` | 154.032 | 173,3 KB (`177.472 B`) | 29,5 KB | 5,17 M | 63,59 % | 62,84 % | ninguno | 0,1119 |
+| `paso06c_scratch_resnet_s2` | 120.838 | 147,9 KB (`151.440 B`) | 25,0 KB | 14,20 M | 64,79 % | 64,63 % | Bronce | 0,1344 |
+| `paso06c_poda_r56_e3` | 185.676 | 232,8 KB (`238.432 B`) | 33,0 KB | 27,68 M | 66,34 % | 65,62 % | ninguno | 0,2327 |
+| `paso06c_poda_r56_e2` | 276.110 | 332,8 KB (`340.784 B`) | 36,0 KB | 41,17 M | 68,83 % | 68,16 % | ninguno | 0,3390 |
+| `paso06c_poda_r56_e1` | 525.486 | 600,1 KB (`614.544 B`) | 42,0 KB | 78,27 M | 71,66 % | 70,98 % | ninguno | 0,6274 |
+| `baseline_resnet56` | 859.492 | 949,0 KB (`971.760 B`) | 48,0 KB | 125,75 M | 72,06 % | 71,83 % | ninguno | 1,0000 |
+
+### Nota sobre integridad metodológica (`val` vs `test`)
+
+En la auditoría posterior sobre `test`, dos modelos que no lideraron `val[512:]` superaron puntualmente en `test` y score a los artefactos seleccionados para Plata y Bronce:
+- `paso06_plata_qat` obtuvo `62,81 %` INT8 y `Score = 0,0699` en `test` (vs `62,18 %` y `0,0882` de `plata.onnx`), aunque en `val[512:]` había quedado en `62,63 %` frente al `62,88 %` de `paso06b_hibrida_basic_plata`.
+- `paso06c_scratch_resnet_s2` obtuvo `64,63 %` INT8 y `Score = 0,1344` en `test` (vs `64,27 %` y `0,1486` de `bronce.onnx`), aunque en `val[512:]` había quedado en `64,88 %` frente al `65,06 %` de `paso06c_scratch_resnet_cifar`.
+
+Cumpliendo estrictamente la regla de **no elegir ni ajustar modelos mirando `test`**, se mantuvo intacta la terna cerrada con `val[512:]`.
 
 ---
 
