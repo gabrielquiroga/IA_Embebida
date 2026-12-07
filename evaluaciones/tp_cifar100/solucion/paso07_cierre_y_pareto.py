@@ -46,7 +46,7 @@ EVAL_TEST_DIR = SALIDAS_DIR / "eval_test"
 ESPDL_ENTREGA_DIR = SALIDAS_DIR / "espdl_entrega"
 RESPALDO_DIR = SALIDAS_DIR / "entrega_respaldo"
 
-# 16 hitos representativos de toda la trayectoria experimental (de Baseline a Paso 6b)
+# 22 hitos representativos de toda la trayectoria experimental (de Baseline a Paso 6c)
 HITOS_TEST: list[tuple[str, str, Path]] = [
     ("baseline_resnet56", "Baseline ResNet-56", TP_DIR / "baseline_resnet56.onnx"),
     ("paso02_poda_directa", "Poda directa (Paso 2)", SALIDAS_DIR / "paso02_poda_directa.onnx"),
@@ -64,6 +64,12 @@ HITOS_TEST: list[tuple[str, str, Path]] = [
     ("paso06_plata_qat", "DWS 1.00x QAT (Paso 6)", SALIDAS_DIR / "paso06_plata_qat.onnx"),
     ("paso06b_hibrida_basic_plata", "Híbrida DWS+Basic Plata (6b)", SALIDAS_DIR / "paso06b_hibrida_basic_plata.onnx"),
     ("paso06b_hibrida_basic_bronce", "Híbrida DWS+Basic Bronce (6b)", SALIDAS_DIR / "paso06b_hibrida_basic_bronce.onnx"),
+    ("paso06c_poda_r56_e1", "ResNet poda e1 (14,30,56)x7 (6c)", SALIDAS_DIR / "paso06c_poda_r56_e1.onnx"),
+    ("paso06c_poda_r56_e2", "ResNet poda e2 (12,26,48)x5 (6c)", SALIDAS_DIR / "paso06c_poda_r56_e2.onnx"),
+    ("paso06c_poda_r56_e3", "ResNet poda e3 (11,24,44)x4 (6c)", SALIDAS_DIR / "paso06c_poda_r56_e3.onnx"),
+    ("paso06c_poda_resnet_bronce", "ResNet poda Bronce KD suave (6c)", SALIDAS_DIR / "paso06c_poda_resnet_bronce.onnx"),
+    ("paso06c_scratch_resnet_s2", "ResNet S2 16 capas Bronce (6c)", SALIDAS_DIR / "paso06c_scratch_resnet_s2.onnx"),
+    ("paso06c_scratch_resnet_cifar", "ResNet (10,22,40)x3 Bronce (6c)", SALIDAS_DIR / "paso06c_scratch_resnet_cifar.onnx"),
 ]
 
 
@@ -87,7 +93,7 @@ def pareto_front(accs: list[float], scores: list[float]) -> list[int]:
 
 
 def clasificar_familia(etiqueta: str) -> str:
-    if etiqueta == "baseline_resnet56" or etiqueta.startswith(("paso02_", "paso03_")):
+    if etiqueta == "baseline_resnet56" or etiqueta.startswith(("paso02_", "paso03_", "paso06c_")):
         return "ResNet podada"
     if etiqueta.startswith("paso04_"):
         return "DWS (NAS / Semilla / Poda)"
@@ -131,11 +137,15 @@ def ejecutar_evaluar_oficial(
     ruta_json: Path,
     ruta_espdl: Path,
     reusar: bool = False,
+    origen_esperado: str | None = None,
 ) -> dict:
     """Ejecuta `evaluar.py` en CPU (modo oficial sobre las 10 000 imágenes de test)."""
     if reusar and ruta_json.exists() and ruta_espdl.exists():
-        print(f"  [reuso parcial] {ruta_json.name}")
-        return json.loads(ruta_json.read_text(encoding="utf-8"))
+        prev = json.loads(ruta_json.read_text(encoding="utf-8"))
+        if origen_esperado is None or prev.get("etiqueta_origen") == origen_esperado:
+            print(f"  [reuso parcial] {ruta_json.name}")
+            return prev
+        print(f"  [re-evaluando {ruta_json.name}: origen cambió a {origen_esperado}]")
 
     ruta_json.parent.mkdir(parents=True, exist_ok=True)
     ruta_espdl.parent.mkdir(parents=True, exist_ok=True)
@@ -182,6 +192,7 @@ def _dibujar_con_matplotlib(
     entregas_por_etiqueta: dict[str, list[str]],
     rutas_salida: list[Path],
 ) -> None:
+    os.environ["MPLBACKEND"] = "Agg"
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
@@ -253,6 +264,7 @@ def _dibujar_con_matplotlib(
             "paso05_scratch_oro62_kd_suave": (6, 5),
             "paso06b_hibrida_basic_plata": (-40, -14),
             "paso06b_hibrida_basic_bronce": (6, 6),
+            "paso06c_scratch_resnet_cifar": (6, 6),
             "paso06_plata_qat": (6, -11),
             "baseline_resnet56": (-75, -13),
         }
@@ -403,9 +415,12 @@ def main() -> int:
         json_ent = ENTREGA_DIR / f"{niv.lower()}.json"
         espdl_ent = ESPDL_ENTREGA_DIR / f"{niv.lower()}.espdl"
         print(f"\n>>> Evaluando entrega/{onnx_ent.name} (origen: {et_gan})...")
-        r_test = ejecutar_evaluar_oficial(onnx_ent, json_ent, espdl_ent, reusar=args.reusar_parcial)
+        r_test = ejecutar_evaluar_oficial(
+            onnx_ent, json_ent, espdl_ent, reusar=args.reusar_parcial, origen_esperado=et_gan
+        )
         r_test["etiqueta_origen"] = et_gan
         r_test["nivel_objetivo"] = niv
+        json_ent.write_text(json.dumps(r_test, indent=2, ensure_ascii=False), encoding="utf-8")
         resultados_entrega[niv] = r_test
         resultados_por_etiqueta[et_gan] = r_test
 
